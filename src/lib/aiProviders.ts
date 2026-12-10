@@ -231,6 +231,42 @@ function deriveModelsUrl(endpoint: string): string {
   }
 }
 
+async function fetchWithCorsFallback(
+  url: string,
+  init?: RequestInit
+): Promise<Response> {
+  try {
+    return await fetch(url, init);
+  } catch (err) {
+    if (
+      typeof window !== "undefined" &&
+      url.startsWith("https://") &&
+      err instanceof TypeError
+    ) {
+      const headersRecord: Record<string, string> = {};
+      if (init?.headers) {
+        new Headers(init.headers).forEach((v, k) => {
+          headersRecord[k] = v;
+        });
+      }
+      const proxyRes = await fetch("/api/ai-proxy", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          url,
+          method: init?.method || "GET",
+          headers: headersRecord,
+          body: typeof init?.body === "string" ? init.body : undefined,
+        }),
+      });
+      if (proxyRes.status !== 404) {
+        return proxyRes;
+      }
+    }
+    throw err;
+  }
+}
+
 export interface AvailableModelInfo {
   id: string;
   displayName: string;
@@ -400,7 +436,7 @@ export async function fetchAvailableModels(
       return { models: fallback, live: false };
     }
 
-    const res = await fetch(modelsUrl, {
+    const res = await fetchWithCorsFallback(modelsUrl, {
       headers: { Authorization: `Bearer ${key}` },
     });
     if (!res.ok) {
@@ -571,7 +607,7 @@ export async function testByokConnection(
       return { ok: false, message: `Claude returned HTTP ${res.status}` };
     }
 
-    const res = await fetch(endpoint, {
+    const res = await fetchWithCorsFallback(endpoint, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -623,7 +659,7 @@ export async function verifyByokKeyDetailed(
       }
       const modelsUrl = deriveModelsUrl(chatEndpoint);
       if (modelsUrl) {
-        const modelsRes = await fetch(modelsUrl, {
+        const modelsRes = await fetchWithCorsFallback(modelsUrl, {
           headers: { Authorization: `Bearer ${key}` },
         }).catch(() => null);
         if (modelsRes?.ok) return { ok: true };
@@ -642,7 +678,7 @@ export async function verifyByokKeyDetailed(
             "Could not list /models from endpoint. Enter a Model ID or check CORS/API key.",
         };
       }
-      const chatRes = await fetch(chatEndpoint, {
+      const chatRes = await fetchWithCorsFallback(chatEndpoint, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -935,7 +971,7 @@ Rules:
 
     const endpoint = resolveByokEndpoint(providerId);
     if (!endpoint) return null;
-    const res = await fetch(endpoint, {
+    const res = await fetchWithCorsFallback(endpoint, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -1170,7 +1206,7 @@ export async function synthesizeSkillLabelWithAi(
 
     const endpoint = resolveByokEndpoint(providerId);
     if (!endpoint) return null;
-    const res = await fetch(endpoint, {
+    const res = await fetchWithCorsFallback(endpoint, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
