@@ -10,6 +10,13 @@ import { generateSmartNameAndAlt } from "./aiNaming";
 import { matchesShortcut } from "./shortcuts";
 import { detectDocumentBounds } from "./docScanner";
 import { planStudioTask } from "./studioAgent";
+import {
+  assimilateOrganismSkill,
+  evaluateOrganismCouncil,
+  recordOrganismExperience,
+  resetOrganism,
+} from "./organism";
+import { DEFAULT_OPTIONS } from "./presets";
 
 describe("customPresets", () => {
   beforeEach(() => {
@@ -126,5 +133,24 @@ describe("studioAgent", () => {
     });
     expect(zhPlan.scanDoc).toBe(true);
     expect(zhPlan.exportAction).toBe("pdf");
+  });
+});
+
+describe("organism", () => {
+  it("evolves DNA preferences, assimilates skills, and evaluates council", () => {
+    resetOrganism();
+    const g1 = recordOrganismExperience(
+      { ...DEFAULT_OPTIONS, outputFormat: "image/avif", maxSizeMB: 0.4 },
+      72
+    );
+    expect(g1.totalExperiences).toBe(1);
+    expect(g1.experiences.length).toBe(1);
+
+    const g2 = assimilateOrganismSkill("Remove glare from my ID card");
+    expect(g2.skills.some((s) => s.prompt === "Remove glare from my ID card")).toBe(true);
+    expect(g2.generation).toBeGreaterThanOrEqual(2);
+
+    const votes = evaluateOrganismCouncil(g2, DEFAULT_OPTIONS, 2);
+    expect(votes).toHaveLength(4);
   });
 });

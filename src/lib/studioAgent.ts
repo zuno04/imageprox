@@ -3,6 +3,12 @@ import { restoreImageFile, type RestoreOptions } from "@/lib/restore";
 import { processDocumentScan } from "@/lib/docScanner";
 import { isOnDeviceAiSupported } from "@/lib/aiNaming";
 import { translateText } from "@/lib/translator";
+import {
+  editImageWithProvider,
+  getActiveProviderAuth,
+  planWithProvider,
+  type AiProviderId,
+} from "@/lib/aiProviders";
 import type { ProcessingOptions } from "@/types";
 
 export type CropAspectPreset = "square" | "portrait" | "landscape" | "story";
@@ -17,9 +23,12 @@ export interface StudioAgentPlan {
   /** Clickable follow-up choices shown as chips in the chat */
   quickReplies?: string[];
   /** Step 1: Pixel-level edits to apply to input files */
+  nanoBananaPrompt?: string;
   smartCrop?: CropAspectPreset;
   enhance?: RestoreOptions;
   scanDoc?: boolean;
+  /** True when generative AI (Nano Banana) would enhance the result */
+  suggestConnectGemini?: boolean;
   /** Step 2: Compression / format settings to apply */
   optionsPatch?: Partial<ProcessingOptions>;
   /** Step 3: Automatically run compression/conversion pipeline */
@@ -125,6 +134,20 @@ export async function enhanceFiles(
 }
 
 /**
+ * Runs generative image editing (Gemini Nano Banana or OpenAI GPT Image) across files.
+ */
+export async function runGenerativeEditOnFiles(
+  files: File[],
+  instruction: string,
+  provider: AiProviderId,
+  apiKey: string
+): Promise<File[]> {
+  return Promise.all(
+    files.map((file) => editImageWithProvider(provider, file, instruction, apiKey))
+  );
+}
+
+/**
  * Runs document auto-crop & magic contrast enhancement on files.
  */
 export async function scanDocumentFiles(files: File[]): Promise<File[]> {
@@ -172,7 +195,10 @@ function deterministicPlan(
   }
 
   // Export-only requests when results already exist
-  if (/\b(pdf)\b/.test(q) && !/\b(scan|document|crop)\b/.test(q)) {
+  if (
+    /\b(pdf)\b/.test(q) &&
+    !/(scan|document|crop|numéris|scannen|escanear|扫描|文档)/i.test(q)
+  ) {
     if (convertedCount === 0 && imageCount === 0) {
       return {
         reply: "Upload or scan at least one image first, and I will build your PDF.",
@@ -430,16 +456,45 @@ async function localizePlan(
  */
 export async function planStudioTask(
   prompt: string,
-  context: { imageCount: number; convertedCount: number; language?: string }
+  context: {
+    imageCount: number;
+    convertedCount: number;
+    language?: string;
+    firstFile?: File;
+  }
 ): Promise<StudioAgentPlan> {
   const userLang = context.language || "en";
   const englishPrompt = await translateText(prompt, "auto", "en");
+
+  // Tier 1: User's connected AI provider (Gemini, ChatGPT, Claude, Qwen, DeepSeek, OpenRouter)
+  const auth = getActiveProviderAuth();
+  if (auth && context.imageCount > 0) {
+    const aiPlan = await planWithProvider(
+      auth.provider,
+      englishPrompt,
+      context,
+      auth.apiKey
+    );
+    if (aiPlan) {
+      return localizePlan(aiPlan, userLang);
+    }
+  }
 
   const fallback = deterministicPlan(
     englishPrompt,
     context.imageCount,
     context.convertedCount
   );
+
+  // If user asked for generative editing without a connected image-capable key,
+  // still run local fallback and suggest connecting an AI key.
+  if (
+    !auth &&
+    context.imageCount > 0 &&
+    /(background|glare|remove|inpaint|bokeh|studio|torn|scratch)/i.test(englishPrompt)
+  ) {
+    fallback.suggestConnectGemini = true;
+  }
 
   // If deterministic NLU already matched a concrete execution or needsFiles, run fast without LLM latency.
   // Only invoke Chrome's on-device LanguageModel for ambiguous/complex natural prompts when files exist.

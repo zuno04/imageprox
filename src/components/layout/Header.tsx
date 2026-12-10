@@ -85,7 +85,7 @@ export function Header({
             asChild
             variant="outline"
             size="sm"
-            className="h-9 px-2.5 gap-1.5 text-xs border-rose-500/30 text-rose-600 dark:text-rose-400 hover:bg-rose-500/10"
+            className="h-9 px-2.5 sm:px-3 gap-1.5 text-xs border-rose-500/50 bg-rose-500/10 text-rose-600 dark:text-rose-400 hover:bg-rose-500/20 donate-blink"
           >
             <a
               href="https://selar.com/showlove/zuno4?currency=XAF"
@@ -94,8 +94,8 @@ export function Header({
               aria-label={t("donate.button")}
               title={t("donate.tooltip")}
             >
-              <Heart size={14} className="fill-current" aria-hidden="true" />
-              <span className="hidden sm:inline">{t("donate.button")}</span>
+              <Heart size={14} className="fill-current donate-heart" aria-hidden="true" />
+              <span>{t("donate.button")}</span>
             </a>
           </Button>
           <ThemeToggle />

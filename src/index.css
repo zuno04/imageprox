@@ -293,6 +293,35 @@
     transform-style: preserve-3d;
   }
 
+  @keyframes donate-blink-kf {
+    0%, 100% {
+      opacity: 1;
+      transform: scale(1);
+      box-shadow: 0 0 0 0 rgba(244, 63, 94, 0.45);
+    }
+    50% {
+      opacity: 0.78;
+      transform: scale(1.04);
+      box-shadow: 0 0 16px 3px rgba(244, 63, 94, 0.35);
+    }
+  }
+
+  @keyframes donate-heart-kf {
+    0%, 100% { transform: scale(1); }
+    18% { transform: scale(1.25); }
+    32% { transform: scale(1); }
+    48% { transform: scale(1.18); }
+    65% { transform: scale(1); }
+  }
+
+  .donate-blink {
+    animation: donate-blink-kf 2.1s ease-in-out infinite;
+  }
+
+  .donate-heart {
+    animation: donate-heart-kf 2.1s ease-in-out infinite;
+  }
+
   .studio-card-3d:hover {
     transform: perspective(800px) rotateX(2deg) rotateY(-2deg) translateY(-3px);
   }

@@ -18,6 +18,7 @@ import {
   Sparkles,
   UploadCloud,
   Sliders,
+  Dna,
 } from "lucide-react";
 
 import FileRenderDownload from "./components/FileRenderDownload";
@@ -50,6 +51,11 @@ import {
 } from "./lib/lifetimeStats";
 import { createSampleStudioPhoto } from "./lib/sampleImage";
 import { applyPreset, DEFAULT_OPTIONS } from "./lib/presets";
+import {
+  loadOrganism,
+  recordOrganismExperience,
+  type OrganismGenome,
+} from "./lib/organism";
 import type {
   ConvertedImage,
   HistoryEntry,
@@ -61,6 +67,9 @@ const ShortcutsDialog = lazy(
   () => import("./components/help/ShortcutsDialog")
 );
 const BulkRenamer = lazy(() => import("./components/rename/BulkRenamer"));
+const OrganismHudModal = lazy(
+  () => import("./components/studio/OrganismHudModal")
+);
 
 interface LaunchParamsLike {
   files?: Array<{ getFile: () => Promise<File> }>;
@@ -87,6 +96,11 @@ function App() {
   const [renamerOpen, setRenamerOpen] = useState(false);
   const [commandOpen, setCommandOpen] = useState(false);
   const [assistantOpen, setAssistantOpen] = useState(false);
+  const [organismOpen, setOrganismOpen] = useState(false);
+  const [organismGenome, setOrganismGenome] = useState<OrganismGenome>(() =>
+    loadOrganism()
+  );
+  const [externalAiPrompt, setExternalAiPrompt] = useState<string | null>(null);
   const [settingsVersion, setSettingsVersion] = useState(0);
   const [autoProcessTick, setAutoProcessTick] = useState(0);
   const [historyRefreshKey, setHistoryRefreshKey] = useState(0);
@@ -248,6 +262,13 @@ function App() {
           : 0;
 
       setLifetimeStats(recordLifetimeSavings(converted.length, sizeSaved));
+      setOrganismGenome(
+        recordOrganismExperience(
+          options,
+          Math.max(0, compressionRatio),
+          "optimize"
+        )
+      );
 
       const entry = createHistoryEntry(
         converted.length,
@@ -562,16 +583,31 @@ function App() {
               <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground">
                 {t("convertAction.title")}
               </h1>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => setAssistantOpen((prev) => !prev)}
-                className="gap-1.5 min-h-9"
-              >
-                <Bot size={15} aria-hidden="true" />
-                {t("bot.title")}
-              </Button>
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setOrganismOpen(true)}
+                  className="gap-1.5 min-h-9 text-xs"
+                  title="Open Living Organism HUD"
+                >
+                  <Dna size={14} className="text-primary" aria-hidden="true" />
+                  <span>
+                    Gen {organismGenome.generation} · {organismGenome.fitnessScore}%
+                  </span>
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setAssistantOpen((prev) => !prev)}
+                  className="gap-1.5 min-h-9"
+                >
+                  <Bot size={15} aria-hidden="true" />
+                  {t("bot.title")}
+                </Button>
+              </div>
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
@@ -748,7 +784,27 @@ function App() {
           openFilesRef.current?.();
         }}
         onOpenCamera={() => setMobileTab("upload")}
+        externalPrompt={externalAiPrompt}
+        onClearExternalPrompt={() => setExternalAiPrompt(null)}
+        onOrganismEvolved={() => setOrganismGenome(loadOrganism())}
       />
+
+      {organismOpen && (
+        <Suspense fallback={null}>
+          <OrganismHudModal
+            open={organismOpen}
+            onOpenChange={setOrganismOpen}
+            options={DEFAULT_OPTIONS}
+            fileCount={imagesToProcess.length}
+            onApplyOptions={handleRestoreSettings}
+            onRunSkillPrompt={(prompt) => {
+              setAssistantOpen(true);
+              setExternalAiPrompt(prompt);
+            }}
+            onOrganismChanged={setOrganismGenome}
+          />
+        </Suspense>
+      )}
 
       <CommandPalette
         open={commandOpen}

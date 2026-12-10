@@ -56,7 +56,7 @@ export function Footer() {
             href={DONATE_URL}
             target="_blank"
             rel="noopener noreferrer"
-            className="font-medium text-rose-600 dark:text-rose-400 hover:underline"
+            className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border border-rose-500/40 bg-rose-500/10 font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-500/20 donate-blink"
           >
             {t("donate.footerLink")}
           </a>
