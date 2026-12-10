@@ -231,10 +231,48 @@ function deriveModelsUrl(endpoint: string): string {
   }
 }
 
+const corsBlockedHosts = new Set<string>(["integrate.api.nvidia.com"]);
+
+async function callViaCorsProxy(url: string, init?: RequestInit): Promise<Response> {
+  const headersRecord: Record<string, string> = {};
+  if (init?.headers) {
+    new Headers(init.headers).forEach((v, k) => {
+      headersRecord[k] = v;
+    });
+  }
+  return fetch("/api/ai-proxy", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      url,
+      method: init?.method || "GET",
+      headers: headersRecord,
+      body: typeof init?.body === "string" ? init.body : undefined,
+    }),
+  });
+}
+
 async function fetchWithCorsFallback(
   url: string,
   init?: RequestInit
 ): Promise<Response> {
+  let hostname = "";
+  try {
+    hostname = new URL(url).hostname.toLowerCase();
+  } catch {
+    // ignore
+  }
+
+  if (
+    typeof window !== "undefined" &&
+    url.startsWith("https://") &&
+    hostname &&
+    corsBlockedHosts.has(hostname)
+  ) {
+    const proxyRes = await callViaCorsProxy(url, init);
+    if (proxyRes.status !== 404) return proxyRes;
+  }
+
   try {
     return await fetch(url, init);
   } catch (err) {
@@ -243,22 +281,8 @@ async function fetchWithCorsFallback(
       url.startsWith("https://") &&
       err instanceof TypeError
     ) {
-      const headersRecord: Record<string, string> = {};
-      if (init?.headers) {
-        new Headers(init.headers).forEach((v, k) => {
-          headersRecord[k] = v;
-        });
-      }
-      const proxyRes = await fetch("/api/ai-proxy", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          url,
-          method: init?.method || "GET",
-          headers: headersRecord,
-          body: typeof init?.body === "string" ? init.body : undefined,
-        }),
-      });
+      if (hostname) corsBlockedHosts.add(hostname);
+      const proxyRes = await callViaCorsProxy(url, init);
       if (proxyRes.status !== 404) {
         return proxyRes;
       }
@@ -657,7 +681,9 @@ export async function testByokConnection(
       ok: false,
       message: detail
         ? `${info.shortName} HTTP ${res.status}: ${detail}${nvidiaHint}`
-        : `${info.shortName} returned HTTP ${res.status}`,
+        : res.status === 504
+          ? `${info.shortName} HTTP 504: Model timed out on Vercel. Try a faster/smaller model (e.g. 8B, Mini, or Flash).`
+          : `${info.shortName} returned HTTP ${res.status}`,
     };
   } catch (err) {
     return {

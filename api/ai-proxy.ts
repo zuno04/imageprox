@@ -73,11 +73,15 @@ export default async function handler(req: Request): Promise<Response> {
     }
   }
 
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 22000);
+
   try {
     const upstream = await fetch(target.toString(), {
       method,
       headers: forwardHeaders,
       body: method === "POST" ? payload.body : undefined,
+      signal: controller.signal,
     });
 
     const text = await upstream.text();
@@ -92,14 +96,18 @@ export default async function handler(req: Request): Promise<Response> {
       },
     });
   } catch (err) {
+    const isAbort = err instanceof Error && err.name === "AbortError";
     return Response.json(
       {
-        error:
-          err instanceof Error
+        error: isAbort
+          ? "Upstream AI endpoint timed out (>22s). Try a faster/smaller model."
+          : err instanceof Error
             ? err.message
             : "Upstream AI endpoint unreachable",
       },
-      { status: 502 }
+      { status: isAbort ? 504 : 502 }
     );
+  } finally {
+    clearTimeout(timeoutId);
   }
 }
