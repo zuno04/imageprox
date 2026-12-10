@@ -1,4 +1,5 @@
 import { useState, useCallback, useEffect, useRef } from 'react';
+import { isHeicFile } from '@/lib/heic';
 
 interface UseDropzoneOptions {
   onDrop: (files: File[]) => void;
@@ -36,9 +37,15 @@ export function useDropzone({
   const inputRef = useRef<HTMLInputElement>(null);
   const dragCounter = useRef(0);
 
+  const acceptKey = accept.join(',');
+
   const isValidFile = useCallback(
     (file: File) => {
       if (accept.includes('*') || accept.includes('*/*')) return true;
+      // Many OSes report an empty MIME type for HEIC/HEIF files.
+      if (accept.some((t) => t === 'image/*' || t === 'image/heic' || t === 'image/heif') && isHeicFile(file)) {
+        return true;
+      }
       return accept.some((acceptType) => {
         if (acceptType.endsWith('/*')) {
           const baseType = acceptType.replace('/*', '');
@@ -47,7 +54,8 @@ export function useDropzone({
         return file.type === acceptType;
       });
     },
-    [accept]
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [acceptKey]
   );
 
   const processFiles = useCallback(
@@ -111,32 +119,6 @@ export function useDropzone({
       }
     },
     [disabled, processFiles]
-  );
-
-  const handlePaste = useCallback(
-    (e: React.ClipboardEvent) => {
-      if (disabled) return;
-
-      const items = e.clipboardData?.items;
-      if (!items) return;
-
-      const files: File[] = [];
-      for (let i = 0; i < items.length; i++) {
-        const item = items[i];
-        if (item.kind === 'file') {
-          const file = item.getAsFile();
-          if (file && isValidFile(file)) {
-            files.push(file);
-          }
-        }
-      }
-
-      if (files.length > 0) {
-        e.preventDefault();
-        onDrop(multiple ? files : [files[0]]);
-      }
-    },
-    [disabled, isValidFile, multiple, onDrop]
   );
 
   const handleChange = useCallback(
@@ -203,7 +185,8 @@ export function useDropzone({
       onDragEnter: handleDragEnter,
       onDragLeave: handleDragLeave,
       onDrop: handleDrop,
-      onPaste: handlePaste,
+      // Global document paste listener handles paste without duplicating events.
+      onPaste: () => {},
     }),
     getInputProps: () => ({
       type: 'file' as const,

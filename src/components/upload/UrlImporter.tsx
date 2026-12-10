@@ -51,8 +51,13 @@ const UrlImporter: React.FC<UrlImporterProps> = ({
     setError(null);
 
     try {
+      const parsed = new URL(url.trim());
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        throw new Error('Only HTTP and HTTPS URLs are supported');
+      }
+
       // Try to fetch the image
-      const response = await fetch(url, {
+      const response = await fetch(parsed.href, {
         mode: 'cors',
       });
 
@@ -60,9 +65,9 @@ const UrlImporter: React.FC<UrlImporterProps> = ({
         throw new Error(`HTTP error! status: ${response.status}`);
       }
 
-      const contentType = response.headers.get('content-type');
-      if (!contentType?.startsWith('image/')) {
-        throw new Error('URL does not point to an image');
+      const contentType = response.headers.get('content-type')?.toLowerCase() ?? '';
+      if (!contentType.startsWith('image/') || contentType.includes('svg')) {
+        throw new Error('URL does not point to a supported raster image');
       }
 
       const blob = await response.blob();
@@ -82,8 +87,14 @@ const UrlImporter: React.FC<UrlImporterProps> = ({
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter' && !isLoading && url.trim()) {
-      handleImport();
+    if (e.key === 'Enter') {
+      if (e.nativeEvent.isComposing || e.keyCode === 229) {
+        return;
+      }
+      if (!isLoading && url.trim()) {
+        e.preventDefault();
+        handleImport();
+      }
     }
   };
 

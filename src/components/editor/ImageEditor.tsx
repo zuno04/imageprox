@@ -11,6 +11,8 @@ import {
   Check,
   X,
   Undo2,
+  Wand2,
+  Sparkles,
 } from 'lucide-react';
 import ImageCropper from './ImageCropper';
 import AdjustmentSliders from './AdjustmentSliders';
@@ -22,6 +24,9 @@ import {
   flipHorizontal,
   flipVertical,
 } from '@/lib/imageFilters';
+import { restoreImageDataUrl, type RestoreOptions } from '@/lib/restore';
+import { runVisionAiTask } from '@/lib/visionAi';
+import { toast } from 'sonner';
 import { useDebouncedCallback } from '@/hooks/useDebounce';
 
 interface ImageEditorProps {
@@ -41,6 +46,7 @@ const ImageEditor: React.FC<ImageEditorProps> = ({
   const [previewImage, setPreviewImage] = useState(imageSrc);
   const [filters, setFilters] = useState<FilterSettings>(DEFAULT_FILTER_SETTINGS);
   const [isProcessing, setIsProcessing] = useState(false);
+  const [aiProgress, setAiProgress] = useState<number | null>(null);
   const [history, setHistory] = useState<string[]>([imageSrc]);
 
   // Apply filters with debounce for live preview
@@ -139,6 +145,46 @@ const ImageEditor: React.FC<ImageEditorProps> = ({
     setFilters(DEFAULT_FILTER_SETTINGS);
   };
 
+  const handleRestore = async (opts: RestoreOptions) => {
+    setIsProcessing(true);
+    try {
+      const restored = await restoreImageDataUrl(currentImage, opts);
+      addToHistory(restored);
+      toast.success(t('restore.applied'));
+    } catch {
+      toast.error(t('restore.error'));
+    } finally {
+      setIsProcessing(false);
+    }
+  };
+
+  const handleNeuralUpscale = async () => {
+    setIsProcessing(true);
+    setAiProgress(0);
+    try {
+      const res = await runVisionAiTask<{ blob?: Blob }>(
+        'upscale',
+        currentImage,
+        (progress) => setAiProgress(progress)
+      );
+      if (res.blob) {
+        const dataUrl = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result));
+          reader.onerror = () => reject(new Error('Read failed'));
+          reader.readAsDataURL(res.blob!);
+        });
+        addToHistory(dataUrl);
+        toast.success(t('restore.upscaleDone'));
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : t('restore.error'));
+    } finally {
+      setAiProgress(null);
+      setIsProcessing(false);
+    }
+  };
+
   return (
     <div className="space-y-4">
       <Tabs value={activeTab} onValueChange={setActiveTab}>
@@ -151,6 +197,10 @@ const ImageEditor: React.FC<ImageEditorProps> = ({
             <TabsTrigger value="crop" className="gap-1">
               <Crop size={14} />
               {t('editor.crop')}
+            </TabsTrigger>
+            <TabsTrigger value="restore" className="gap-1">
+              <Wand2 size={14} />
+              {t('restore.tab')}
             </TabsTrigger>
           </TabsList>
 
@@ -238,6 +288,73 @@ const ImageEditor: React.FC<ImageEditorProps> = ({
             onCrop={handleCrop}
             onCancel={() => setActiveTab('adjust')}
           />
+        </TabsContent>
+
+        <TabsContent value="restore" className="space-y-4 pt-2">
+          <p className="text-xs text-muted-foreground">
+            {t('restore.description')}
+          </p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <Button
+              type="button"
+              disabled={isProcessing}
+              onClick={() =>
+                handleRestore({ denoise: true, autoColor: true, deblur: true })
+              }
+            >
+              <Wand2 size={15} className="mr-2" aria-hidden="true" />
+              {t('restore.autoAll')}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={isProcessing}
+              onClick={() => handleRestore({ denoise: true })}
+            >
+              {t('restore.denoise')}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={isProcessing}
+              onClick={() => handleRestore({ autoColor: true })}
+            >
+              {t('restore.autoColor')}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={isProcessing}
+              onClick={() => handleRestore({ deblur: true })}
+            >
+              {t('restore.deblur')}
+            </Button>
+          </div>
+
+          <div className="border-t pt-3 space-y-2">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div>
+                <p className="text-xs font-semibold flex items-center gap-1.5">
+                  <Sparkles size={13} className="text-primary" aria-hidden="true" />
+                  {t('restore.neuralTitle')}
+                </p>
+                <p className="text-[11px] text-muted-foreground">
+                  {t('restore.neuralDesc')}
+                </p>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                disabled={isProcessing}
+                onClick={handleNeuralUpscale}
+              >
+                {aiProgress !== null
+                  ? `${aiProgress}%`
+                  : t('restore.neuralButton')}
+              </Button>
+            </div>
+          </div>
         </TabsContent>
       </Tabs>
     </div>

@@ -41,6 +41,7 @@ export interface ProcessingOptions {
   maxWidthOrHeight: number;
   outputFormat: OutputFormat;
   compressionMode: CompressionMode;
+  quality?: number; // 0.1 to 1.0
   keepExif: boolean;
   preset?: PresetType;
 }
@@ -179,15 +180,28 @@ export type WatermarkPosition =
   | 'bottom-right'
   | 'center';
 
-/** Text watermark applied to outputs after compression */
+/** Text or image watermark applied to outputs after compression */
 export interface WatermarkSettings {
   enabled: boolean;
+  mode?: 'text' | 'image';
   text: string;
+  imageDataUrl?: string;
+  tiled?: boolean;
+  color?: string;
   position: WatermarkPosition;
   /** 0 to 1 */
   opacity: number;
-  /** Font size as a percentage of the image width */
+  /** Font size or logo width as a percentage of the image width */
   fontSize: number;
+}
+
+/** User-saved custom preset */
+export interface CustomPreset {
+  id: string;
+  name: string;
+  options: ProcessingOptions;
+  watermark?: WatermarkSettings;
+  createdAt: number;
 }
 
 /**

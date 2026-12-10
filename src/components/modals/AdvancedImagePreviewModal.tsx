@@ -1,10 +1,12 @@
 // src/components/modals/AdvancedImagePreviewModal.tsx
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { X, ZoomIn, ZoomOut, RotateCw, RotateCcw, Download as DownloadIcon, ChevronLeft, ChevronRight, Palette, Save, SlidersHorizontal } from 'lucide-react'; // Added Save
+import { useTranslation } from 'react-i18next';
+import { X, ZoomIn, ZoomOut, RotateCw, RotateCcw, Download as DownloadIcon, ChevronLeft, ChevronRight, Palette, Save, SlidersHorizontal } from 'lucide-react';
 import ImageEditor from '@/components/editor/ImageEditor';
 import { Button } from '@/components/ui/button';
 import { saveToLocalStorage, loadFromLocalStorage } from '@/lib/utils';
+import { rotateImage, toGrayscale } from '@/lib/imageFilters';
 
 export interface ImageObject { // Exporting for use in parent components
   src: string; // Can be data URL or placeholder for dynamic loading
@@ -31,6 +33,7 @@ const AdvancedImagePreviewModal: React.FC<AdvancedImagePreviewModalProps> = ({
   imageOverrideSrc,
   onApplyEdit, // Destructure new prop
 }) => {
+  const { t } = useTranslation();
   const LOCAL_STORAGE_ZOOM_KEY = 'advancedPreviewZoom';
   const initialZoom = loadFromLocalStorage<number>(LOCAL_STORAGE_ZOOM_KEY) || 1;
 
@@ -93,71 +96,25 @@ const AdvancedImagePreviewModal: React.FC<AdvancedImagePreviewModalProps> = ({
     const imageToRotate = editedImageData || imageOverrideSrc || images[currentIndex]?.src;
     if (!imageToRotate) return;
 
-    const imageElement = new Image();
-    imageElement.crossOrigin = "anonymous"; // Handle CORS if image is from another domain
-    imageElement.src = imageToRotate;
-
-    imageElement.onload = () => {
-      const canvas = document.createElement('canvas');
-      // When rotating 90 degrees, width becomes height and vice-versa
-      canvas.width = imageElement.height;
-      canvas.height = imageElement.width;
-      
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return;
-
-      // Translate to center of canvas and rotate
-      ctx.translate(canvas.width / 2, canvas.height / 2);
-      ctx.rotate((90 * Math.PI) / 180); // 90 degrees clockwise
-
-      // Draw the image, adjusting for the new origin
-      ctx.drawImage(imageElement, -imageElement.width / 2, -imageElement.height / 2);
-      
-      // Get new data URL
-      const newDataUrl = canvas.toDataURL('image/png'); // Or 'image/jpeg'
+    try {
+      const newDataUrl = await rotateImage(imageToRotate);
       setEditedImageData(newDataUrl);
-      setRotation(0); // Reset view rotation as the image itself is now rotated
-    };
-    imageElement.onerror = (error) => {
-      console.error("Error loading image for canvas rotation:", error);
-    };
+      setRotation(0);
+    } catch (error) {
+      console.error("Error rotating image:", error);
+    }
   }, [editedImageData, imageOverrideSrc, images, currentIndex]);
 
   const handleEditGrayscale = useCallback(async () => {
     const imageToGrayscale = editedImageData || imageOverrideSrc || images[currentIndex]?.src;
     if (!imageToGrayscale) return;
 
-    const imageElement = new Image();
-    imageElement.crossOrigin = "anonymous";
-    imageElement.src = imageToGrayscale;
-
-    imageElement.onload = () => {
-      const canvas = document.createElement('canvas');
-      canvas.width = imageElement.width;
-      canvas.height = imageElement.height;
-      
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return;
-
-      ctx.drawImage(imageElement, 0, 0);
-      
-      const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-      const data = imageData.data;
-      for (let i = 0; i < data.length; i += 4) {
-        const avg = (data[i] + data[i + 1] + data[i + 2]) / 3;
-        data[i] = avg; // red
-        data[i + 1] = avg; // green
-        data[i + 2] = avg; // blue
-      }
-      ctx.putImageData(imageData, 0, 0);
-      
-      const newDataUrl = canvas.toDataURL('image/png');
+    try {
+      const newDataUrl = await toGrayscale(imageToGrayscale);
       setEditedImageData(newDataUrl);
-      // View-only rotation should remain, zoom also
-    };
-    imageElement.onerror = (error) => {
-      console.error("Error loading image for canvas grayscale:", error);
-    };
+    } catch (error) {
+      console.error("Error converting image to grayscale:", error);
+    }
   }, [editedImageData, imageOverrideSrc, images, currentIndex]);
 
 
@@ -188,25 +145,25 @@ const AdvancedImagePreviewModal: React.FC<AdvancedImagePreviewModalProps> = ({
     };
   }, [isOpen, onClose, handleNext, handlePrev]);
 
-  // Effect for mouse wheel zoom
+  // Effect for mouse wheel zoom (disabled while full editor is open so scrolling works)
   useEffect(() => {
     const container = imageContainerRef.current;
-    if (!isOpen || !container || !currentImage) return;
+    if (!isOpen || !container || !currentImage || editorOpen) return;
 
     const handleWheelZoom = (e: WheelEvent) => {
       e.preventDefault();
       if (e.deltaY < 0) {
-        updateZoom(zoom + 0.25); // Use updateZoom
+        updateZoom(zoom + 0.25);
       } else if (e.deltaY > 0) {
-        updateZoom(zoom - 0.25); // Use updateZoom
+        updateZoom(zoom - 0.25);
       }
     };
 
-    container.addEventListener('wheel', handleWheelZoom);
+    container.addEventListener('wheel', handleWheelZoom, { passive: false });
     return () => {
       container.removeEventListener('wheel', handleWheelZoom);
     };
-  }, [isOpen, currentImage, zoom, updateZoom]); // Added zoom and updateZoom to dependencies
+  }, [isOpen, currentImage, editorOpen, zoom, updateZoom]);
 
 
   if (!isOpen || !currentImage) {
@@ -258,20 +215,21 @@ const AdvancedImagePreviewModal: React.FC<AdvancedImagePreviewModalProps> = ({
               <p className="text-xs sm:text-sm text-gray-300">{`${currentIndex + 1} of ${images.length}`}</p>
             )}
           </div>
-          <div className="flex items-center space-x-1 sm:space-x-2 flex-shrink-0"> {/* Prevent controls from shrinking */}
-            <Button variant="ghost" size="icon" onClick={handleZoomOut} disabled={zoom <= 0.5} title="Zoom Out"> <ZoomOut size={20} /> </Button>
-            <Button variant="ghost" size="icon" onClick={handleZoomIn} disabled={zoom >= 3} title="Zoom In"> <ZoomIn size={20} /> </Button>
-            <Button variant="ghost" size="icon" onClick={handleRotate} title="Rotate View"> <RotateCw size={20} /> </Button>
-            <Button variant="ghost" size="icon" onClick={handleEditRotate} title="Rotate Edit (90° CW)"> <RotateCcw size={20} /> </Button>
-            <Button variant="ghost" size="icon" onClick={handleEditGrayscale} title="Grayscale"> <Palette size={20} /> </Button>
+          <div className="flex items-center space-x-1 sm:space-x-2 flex-shrink-0">
+            <Button variant="ghost" size="icon" onClick={handleZoomOut} disabled={zoom <= 0.5} title={t('preview.zoomOut')} aria-label={t('preview.zoomOut')}> <ZoomOut size={20} aria-hidden="true" /> </Button>
+            <Button variant="ghost" size="icon" onClick={handleZoomIn} disabled={zoom >= 3} title={t('preview.zoomIn')} aria-label={t('preview.zoomIn')}> <ZoomIn size={20} aria-hidden="true" /> </Button>
+            <Button variant="ghost" size="icon" onClick={handleRotate} title={t('preview.rotateView')} aria-label={t('preview.rotateView')}> <RotateCw size={20} aria-hidden="true" /> </Button>
+            <Button variant="ghost" size="icon" onClick={handleEditRotate} title={t('preview.rotateEdit')} aria-label={t('preview.rotateEdit')}> <RotateCcw size={20} aria-hidden="true" /> </Button>
+            <Button variant="ghost" size="icon" onClick={handleEditGrayscale} title={t('preview.grayscale')} aria-label={t('preview.grayscale')}> <Palette size={20} aria-hidden="true" /> </Button>
             <Button
               variant={editorOpen ? 'default' : 'ghost'}
               size="icon"
               onClick={() => setEditorOpen((open) => !open)}
-              title="Edit (crop, adjust, flip)"
+              title={t('preview.openEditor')}
+              aria-label={t('preview.openEditor')}
               aria-pressed={editorOpen}
             >
-              <SlidersHorizontal size={20} />
+              <SlidersHorizontal size={20} aria-hidden="true" />
             </Button>
             {onApplyEdit && (
               <Button
@@ -280,17 +238,18 @@ const AdvancedImagePreviewModal: React.FC<AdvancedImagePreviewModalProps> = ({
                 onClick={() => {
                   if (editedImageData) {
                     onApplyEdit({ newSrc: editedImageData, originalIndex: currentIndex });
-                    setEditedImageData(null); // Clear edit after applying
+                    setEditedImageData(null);
                   }
                 }}
                 disabled={!editedImageData}
-                title="Apply Edits to List"
+                title={t('preview.applyToList')}
+                aria-label={t('preview.applyToList')}
               >
-                <Save size={20} />
+                <Save size={20} aria-hidden="true" />
               </Button>
             )}
-            <Button variant="ghost" size="icon" onClick={handleDownload} title="Download" disabled={!displaySrc}> <DownloadIcon size={20} /> </Button>
-            <Button variant="ghost" size="icon" onClick={onClose} title="Close (Esc)"> <X size={24} /> </Button>
+            <Button variant="ghost" size="icon" onClick={handleDownload} title={t('editor.apply')} aria-label={t('downloadResults.downloadTitle', { fileName: currentImage.title })} disabled={!displaySrc}> <DownloadIcon size={20} aria-hidden="true" /> </Button>
+            <Button variant="ghost" size="icon" onClick={onClose} title={t('preview.close')} aria-label={t('preview.close')}> <X size={24} aria-hidden="true" /> </Button>
           </div>
         </div>
 

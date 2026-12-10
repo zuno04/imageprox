@@ -39,7 +39,7 @@ const QualitySuggestion: React.FC<QualitySuggestionProps> = ({
         const result = await recommendQuality(files[0]);
         if (!cancelled) {
           setSuggestion({
-            maxSizeMB: Math.round(result.maxSizeMB * 10) / 10,
+            maxSizeMB: Math.max(0.1, Math.round(result.maxSizeMB * 10) / 10),
             reason: result.reason,
           });
         }

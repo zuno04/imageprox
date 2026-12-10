@@ -43,6 +43,14 @@ if (!globalThis.localStorage) {
   });
 }
 
+if (typeof globalThis.ResizeObserver === 'undefined') {
+  globalThis.ResizeObserver = class ResizeObserver {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+}
+
 // Initialize i18n for tests - using the labels that tests expect
 i18n.use(initReactI18next).init({
   lng: 'en',
@@ -76,6 +84,8 @@ i18n.use(initReactI18next).init({
         'convertAction.processButton_one': 'Convert ({{count}})',
         'convertAction.processButton_other': 'Convert ({{count}})',
         'convertAction.processButton': 'Convert ({{count}})',
+        'convertAction.autoTuneButton': 'Auto-Tune (≥96% Fidelity)',
+        'convertAction.autoTuning': 'Tuning quality...',
         'convertAction.processingMessage': 'Processing images...',
         'convertAction.reducedFileNamePrefix': 'Reduced_',
         'convertAction.errorFailedToReadBlob': 'Failed to read blob.',

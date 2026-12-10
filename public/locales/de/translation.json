@@ -2,7 +2,9 @@
   "greeting": "Hallo!",
   "languageName": "Deutsch",
   "header": {
-    "title": "ImageProx"
+    "title": "ImageProx",
+    "privacyBadge": "100 % Lokal · 0 Uploads",
+    "lifetimeSaved": "{{size}} gespart ({{count}})"
   },
   "footer": {
     "copyright": "ImageProx © {{year}}. Entwickelt mit React, Vite, TypeScript & Shadcn/ui.",
@@ -25,7 +27,8 @@
     "removeTitle": "Entfernen {{fileName}}",
     "pasteHint": "oder aus Zwischenablage einfügen (Strg+V)",
     "dropzoneActive": "Dateien hier ablegen...",
-    "urlImport": "Von URL importieren"
+    "urlImport": "Von URL importieren",
+    "trySample": "Beispielfoto testen"
   },
   "convertAction": {
     "cardTitle": "Bilder verarbeiten",
@@ -58,7 +61,13 @@
     "errorUnknown": "Unbekannter Fehler.",
     "reducedFileNamePrefix": "Reduziert_",
     "previewMode": "Vorschaumodus",
-    "livePreview": "Live-Vorschau"
+    "livePreview": "Live-Vorschau",
+    "qualitySliderLabel": "Qualität: {{quality}}%",
+    "estimatedSize": "Gesch. ~{{size}}",
+    "autoTuneButton": "Auto-Tune (≥96 % Treue)",
+    "autoTuning": "Optimiere Qualität...",
+    "autoTuned": "Optimiert auf {{quality}}% ({{fidelity}}% Treue, ~{{size}})",
+    "wasmCodecsLabel": "WASM-Pro-Codecs (MozJPEG · OxiPNG · Universelles AVIF)"
   },
   "downloadResults": {
     "cardTitle": "Ergebnisse herunterladen",
@@ -73,7 +82,11 @@
     "compressedSize": "Komprimiert: {{size}}",
     "copyTitle": "Bild in die Zwischenablage kopieren",
     "shareTitle": "{{fileName}} teilen",
-    "shareCard": "Ersparnis-Karte teilen"
+    "shareCard": "Ersparnis-Karte teilen",
+    "saveToFolder": "In Ordner speichern",
+    "savedToFolder": "Alle Bilder im Ordner gespeichert!",
+    "copyDataUri": "Base64-Data-URI kopieren",
+    "dataUriCopied": "Data-URI kopiert!"
   },
   "presets": {
     "title": "Schnellvoreinstellungen",
@@ -88,13 +101,19 @@
     "print": "Druck",
     "printDesc": "Hohe Qualität für Druck (max 10MB, 4096px)",
     "custom": "Benutzerdefiniert",
-    "customDesc": "Ihre benutzerdefinierten Einstellungen"
+    "customDesc": "Ihre benutzerdefinierten Einstellungen",
+    "savePlaceholder": "Preset-Name...",
+    "saveButton": "Speichern",
+    "saved": "Preset gespeichert!",
+    "deleteCustom": "Preset {{name}} löschen"
   },
   "comparison": {
     "title": "Vorher/Nachher Vergleich",
     "before": "Vorher",
     "after": "Nachher",
-    "toggle": "Vergleichsansicht umschalten"
+    "toggle": "Vergleichsansicht umschalten",
+    "fidelity": "Visuelle Treue: {{percent}}%",
+    "heatmap": "Pixel-Diff-Heatmap"
   },
   "editor": {
     "title": "Bildeditor",
@@ -114,7 +133,10 @@
     "completed": "{{count}} Bilder abgeschlossen",
     "failed": "{{count}} Bilder fehlgeschlagen",
     "pending": "Ausstehend",
-    "error": "Fehler"
+    "error": "Fehler",
+    "cancel": "Stapel abbrechen",
+    "cancelled": "Stapelverarbeitung abgebrochen.",
+    "retryFailed": "Fehlgeschlagene wiederholen ({{count}})"
   },
   "toast": {
     "processingStarted": "Verarbeite {{count}} Bilder...",
@@ -168,7 +190,13 @@
     "sizes": "Ausgabegrößen",
     "generate": "Alle Größen generieren",
     "srcsetHint": "HTML srcset Snippet enthalten",
-    "downloadAll": "Alle Größen herunterladen"
+    "downloadAll": "Alle Größen herunterladen",
+    "tabResponsive": "Responsiv",
+    "tabFavicon": "Favicon & PWA",
+    "tabSocial": "Social / OG",
+    "faviconDesc": "Erzeugt 16px, 32px, Apple Touch (180px), 192px, 512px & maskierbare PWA-Icons.",
+    "socialDesc": "Erzeugt zugeschnittene Open-Graph- (1200×630), Quadrat- (1080×1080) & Story-Bilder (1080×1920).",
+    "generating": "Wird erzeugt..."
   },
   "gallery": {
     "viewList": "Listenansicht",
@@ -197,7 +225,9 @@
     "qualitySuggestion": "Vorgeschlagene Qualität",
     "qualityReason": "Basierend auf Inhaltstyp",
     "photographic": "Fotografischer Inhalt erkannt",
-    "graphic": "Grafik/Illustration erkannt"
+    "graphic": "Grafik/Illustration erkannt",
+    "smartNameAction": "Smarter SEO-Name & Alt-Text kopieren",
+    "smartNamed": "Umbenannt in {{name}} (Alt-Text kopiert)"
   },
   "pwa": {
     "installPrompt": "ImageProx installieren",
@@ -232,6 +262,146 @@
       "bottomLeft": "Unten links",
       "bottomRight": "Unten rechts",
       "center": "Mitte"
-    }
+    },
+    "modeText": "Text",
+    "modeImage": "Logo / Bild",
+    "uploadLogo": "Wasserzeichen-Bild hochladen (PNG/WebP)",
+    "color": "Farbe",
+    "tiled": "Diagonal kacheln"
+  },
+  "a11y": {
+    "skipToContent": "Zum Hauptinhalt springen"
+  },
+  "exif": {
+    "title": "Bildmetadaten & EXIF",
+    "description": "Lokal im Browser geprüft — nichts wird hochgeladen.",
+    "inspectTitle": "Metadaten prüfen für {{fileName}}",
+    "gpsDetected": "GPS-Standortdaten erkannt! Metadaten zum Schutz der Privatsphäre entfernen.",
+    "exifDetected": "EXIF-Metadaten vorhanden (Kamera/Software).",
+    "clean": "Keine EXIF- oder GPS-Metadaten erkannt.",
+    "stripButton": "Alle Metadaten entfernen",
+    "strippedSuccess": "Metadaten entfernt.",
+    "stripError": "Metadaten konnten nicht entfernt werden.",
+    "fileName": "Datei",
+    "fileSize": "Größe",
+    "mimeType": "Typ",
+    "dimensions": "Abmessungen",
+    "cameraMake": "Kamerahersteller",
+    "cameraModel": "Kameramodell",
+    "dateTime": "Aufgenommen",
+    "exposure": "Belichtung",
+    "aperture": "Blende",
+    "iso": "ISO",
+    "focalLength": "Brennweite",
+    "software": "Software"
+  },
+  "batch": {
+    "rotateAll": "Alle 90° drehen",
+    "grayscaleAll": "Alle Graustufen"
+  },
+  "preview": {
+    "zoomOut": "Verkleinern",
+    "zoomIn": "Vergrößern",
+    "rotateView": "Ansicht drehen",
+    "rotateEdit": "Bild drehen (90°)",
+    "grayscale": "Graustufen",
+    "openEditor": "Bearbeiten (Zuschneiden, Anpassen)",
+    "applyToList": "Auf Liste anwenden",
+    "close": "Schließen (Esc)"
+  },
+  "command": {
+    "title": "Befehlspalette",
+    "button": "Befehle",
+    "placeholder": "Befehl oder Preset eingeben...",
+    "empty": "Keine passenden Befehle.",
+    "toggleTheme": "Hell-/Dunkel-Modus umschalten"
+  },
+  "benchmark": {
+    "button": "Vergleichen",
+    "title": "Format-Benchmark-Labor",
+    "subtitle": "Vergleich von AVIF, WebP, JPEG & PNG für {{name}} ({{size}})",
+    "running": "Formate werden lokal getestet...",
+    "smallest": "Kleinste",
+    "useFormat": "Wählen"
+  },
+  "palette": {
+    "title": "Dominante Farbpalette",
+    "copyHex": "Farbe {{hex}} kopieren"
+  },
+  "studio": {
+    "pillPrivacy": "Keine Server-Uploads",
+    "pillFormats": "AVIF · WebP · HEIC · EXIF",
+    "pillAi": "Lokale KI & WebMCP"
+  },
+  "bot": {
+    "title": "ProxBot KI",
+    "modeOnDevice": "Lokale KI + NLU",
+    "modeLocalNlu": "100 % lokaler Autopilot",
+    "welcome": "Hallo! Sag mir, was du brauchst — z. B. „WebP unter 300KB“, „AVIF“, „GPS entfernen“ oder „starten“.",
+    "placeholder": "z. B. WebP unter 300KB, ohne EXIF...",
+    "send": "Senden",
+    "chipWeb": "WebP unter 400KB",
+    "chipAvif": "Kleinstes AVIF",
+    "chipPrivacy": "EXIF/GPS entfernen",
+    "chipProcess": "Jetzt verarbeiten",
+    "appliedWeb": "Für Web konfiguriert: WebP, max. 1920px, ohne EXIF.",
+    "appliedAvif": "Ausgabe auf AVIF für maximale Kompression umgestellt.",
+    "appliedJpeg": "JPEG-Ausgabe für breite Kompatibilität konfiguriert.",
+    "appliedPng": "Verlustfreie PNG-Ausgabe konfiguriert.",
+    "appliedPrivacy": "Datenschutzmodus aktiv: EXIF & GPS werden entfernt.",
+    "appliedSize": "Maximale Zielgröße aktualisiert.",
+    "runningProcess": "Starte Verarbeitung für {{count}} Bild(er)...",
+    "runningDownload": "Bereite ZIP-Download für {{converted}} Bild(er) vor...",
+    "help": "Versuche „WebP unter 300KB“, „AVIF“, „GPS entfernen“, „verarbeiten“ oder „download“."
+  },
+  "restore": {
+    "tab": "Wiederherstellen",
+    "description": "100 % lokale DSP-Wiederherstellung: JPEG-Artefakte entfernen, verblasste Farben ausgleichen und Details schärfen.",
+    "autoAll": "Auto-Wiederherstellung",
+    "denoise": "Entrauschen / Deblock",
+    "autoColor": "Auto-Farbe & Kontrast",
+    "deblur": "Schärfen",
+    "applied": "Wiederherstellung angewendet!",
+    "error": "Wiederherstellung fehlgeschlagen.",
+    "neuralTitle": "2× KI-Hochskalierung (Opt-In)",
+    "neuralDesc": "Lädt einmalig ~5 MB Swin2SR-Modell in den Browser-Cache (WebGPU/WASM).",
+    "neuralButton": "2× KI starten",
+    "upscaleDone": "2× KI-Hochskalierung abgeschlossen!"
+  },
+  "camera": {
+    "title": "Kamera & Dokumentenscanner",
+    "description": "Fotos, Selfies oder mehrseitige Dokumente aufnehmen — 100 % lokal im Browser.",
+    "takePhotoBtn": "Kamera / Selfie",
+    "scanDocBtn": "Dokument scannen",
+    "scanCleanTitle": "Als Dokument zuschneiden & bereinigen",
+    "scanApplied": "Dokument zugeschnitten & optimiert!",
+    "modePhoto": "Foto / Selfie",
+    "modeScan": "Dokument-Scan",
+    "switchCamera": "Kamera wechseln",
+    "autoCrop": "Auto-Zuschnitt",
+    "style_magic": "Magic Color",
+    "style_bw": "S/W",
+    "style_original": "Original",
+    "takePhoto": "Foto aufnehmen",
+    "scanPage": "Seite scannen",
+    "capturedCount": "{{count}} aufgenommen",
+    "addToStudio": "{{count}} ins Studio übernehmen",
+    "unsupported": "Kamera-API wird in diesem Browser nicht unterstützt.",
+    "permissionDenied": "Kamerazugriff verweigert. Bitte in den Browsereinstellungen erlauben.",
+    "startError": "Kamera konnte nicht gestartet werden.",
+    "captureError": "Aufnahme fehlgeschlagen."
+  },
+  "export": {
+    "pdfButton": "Als PDF",
+    "pdfReady": "PDF-Dokument bereit!",
+    "pdfError": "PDF-Erstellung fehlgeschlagen.",
+    "pptxButton": "PowerPoint (.pptx)",
+    "pptxReady": "PowerPoint-Präsentation bereit!",
+    "pptxError": "Präsentationserstellung fehlgeschlagen."
+  },
+  "donate": {
+    "button": "Spenden",
+    "tooltip": "ImageProx über Selar ShowLove unterstützen",
+    "footerLink": "Unterstützen / Spenden"
   }
 }

@@ -107,13 +107,16 @@ export function applyRenamePattern(
 
   let result = config.pattern;
 
-  // Replace tokens
-  result = result.replace(/{name}/g, baseName);
-  result = result.replace(/{index}/g, padIndex(config.startIndex + index, totalCount + config.startIndex - 1));
-  result = result.replace(/{date}/g, formatDate());
-  result = result.replace(/{time}/g, formatTime());
-  result = result.replace(/{width}/g, String(imageInfo?.width || 0));
-  result = result.replace(/{height}/g, String(imageInfo?.height || 0));
+  // Replace tokens using replacer functions so '$' in filenames is not interpreted.
+  result = result.replace(/{name}/g, () => baseName);
+  result = result.replace(
+    /{index}/g,
+    () => padIndex(config.startIndex + index, totalCount + config.startIndex - 1)
+  );
+  result = result.replace(/{date}/g, () => formatDate());
+  result = result.replace(/{time}/g, () => formatTime());
+  result = result.replace(/{width}/g, () => String(imageInfo?.width || 0));
+  result = result.replace(/{height}/g, () => String(imageInfo?.height || 0));
 
   // Add extension if configured
   if (config.preserveExtension && extension) {

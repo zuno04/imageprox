@@ -9,11 +9,13 @@ import { cn } from '@/lib/utils';
 
 interface ProcessingHistoryProps {
   onRestoreSettings?: (options: ProcessingOptions) => void;
+  refreshKey?: number;
   className?: string;
 }
 
 const ProcessingHistory: React.FC<ProcessingHistoryProps> = ({
   onRestoreSettings,
+  refreshKey = 0,
   className,
 }) => {
   const { t } = useTranslation();
@@ -29,7 +31,7 @@ const ProcessingHistory: React.FC<ProcessingHistoryProps> = ({
 
   useEffect(() => {
     loadHistory();
-  }, []);
+  }, [refreshKey]);
 
   const handleClearHistory = async () => {
     await clearHistory();

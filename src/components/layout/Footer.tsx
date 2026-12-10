@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next"; // Import useTranslation
 const GITHUB_URL = "https://github.com/zuno04";
 const LINKEDIN_URL = "https://www.linkedin.com/in/alain-emaga/";
 const PORTFOLIO_URL = "https://zunotech.link/";
+const DONATE_URL = "https://selar.com/showlove/zuno4?currency=XAF";
 const AUTHOR_NAME = "Emaga Alain";
 
 export function Footer() {
@@ -49,6 +50,15 @@ export function Footer() {
             className={linkClassName}
           >
             {t("footer.portfolio")}
+          </a>
+          <span aria-hidden="true">·</span>
+          <a
+            href={DONATE_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="font-medium text-rose-600 dark:text-rose-400 hover:underline"
+          >
+            {t("donate.footerLink")}
           </a>
         </p>
         <p className="text-xs">

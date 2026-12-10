@@ -22,6 +22,7 @@ interface BulkRenamerProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   filenames: string[];
+  imageInfos?: { width?: number; height?: number }[];
   onApply: (renamedFiles: { original: string; renamed: string }[]) => void;
 }
 
@@ -29,14 +30,15 @@ const BulkRenamer: React.FC<BulkRenamerProps> = ({
   open,
   onOpenChange,
   filenames,
+  imageInfos,
   onApply,
 }) => {
   const { t } = useTranslation();
   const [config, setConfig] = useState<RenameConfig>(DEFAULT_RENAME_CONFIG);
 
   const previews = useMemo(() => {
-    return previewRenames(filenames, config);
-  }, [filenames, config]);
+    return previewRenames(filenames, config, imageInfos);
+  }, [filenames, config, imageInfos]);
 
   const handleApply = () => {
     onApply(previews);
@@ -97,12 +99,13 @@ const BulkRenamer: React.FC<BulkRenamerProps> = ({
                 type="number"
                 min={0}
                 value={config.startIndex}
-                onChange={(e) =>
+                onChange={(e) => {
+                  const parsed = parseInt(e.target.value, 10);
                   setConfig((prev) => ({
                     ...prev,
-                    startIndex: parseInt(e.target.value) || 1,
-                  }))
-                }
+                    startIndex: Number.isNaN(parsed) ? 1 : Math.max(0, parsed),
+                  }));
+                }}
                 className="w-20"
               />
             </div>

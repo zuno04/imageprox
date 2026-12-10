@@ -42,9 +42,11 @@ describe("localStorage helpers", () => {
 
   it("logs and does not throw when saving fails", () => {
     const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
-    const setItem = vi.spyOn(localStorage, "setItem").mockImplementation(() => {
-      throw new Error("quota exceeded");
-    });
+    const setItem = vi
+      .spyOn(Storage.prototype, "setItem")
+      .mockImplementation(() => {
+        throw new Error("quota exceeded");
+      });
 
     expect(() => saveToLocalStorage("key", "value")).not.toThrow();
     expect(consoleError).toHaveBeenCalled();

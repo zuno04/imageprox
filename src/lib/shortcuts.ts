@@ -148,7 +148,9 @@ export function matchesShortcut(
 
   // Use ctrlKey or metaKey for cross-platform compatibility
   const ctrlMatch = ctrlRequired ? (event.ctrlKey || event.metaKey) : !event.ctrlKey && !event.metaKey;
-  const shiftMatch = shiftRequired ? event.shiftKey : !event.shiftKey;
+  // Characters like '?' require Shift on standard keyboards, so allow shiftKey when key is non-alphanumeric symbol.
+  const isShiftedSymbol = shortcut.key === '?' && !shiftRequired;
+  const shiftMatch = isShiftedSymbol ? true : shiftRequired ? event.shiftKey : !event.shiftKey;
   const altMatch = altRequired ? event.altKey : !event.altKey;
   const metaMatch = metaRequired ? event.metaKey : true; // Only check if required
 

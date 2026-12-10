@@ -175,9 +175,47 @@ const write = (relPath, buffer) => {
 };
 
 // Standard icons: the glyph fills the square.
+const png16 = render(16, 16, { glyph: 0.62, radius: 0.22 });
+const png32 = render(32, 32, { glyph: 0.6, radius: 0.22 });
+write("public/icons/favicon-16x16.png", png16);
+write("public/icons/favicon-32x32.png", png32);
+write("public/icons/apple-touch-icon.png", render(180, 180, { glyph: 0.56 }));
 write("public/icons/icon-192.png", render(192, 192, { glyph: 0.56 }));
 write("public/icons/icon-512.png", render(512, 512, { glyph: 0.56 }));
 // Maskable icons must keep their content inside the 80% safe zone.
 write("public/icons/maskable-512.png", render(512, 512, { glyph: 0.42 }));
 // Social sharing card (1200x630 is the standard large-card ratio).
 write("public/og.png", render(1200, 630, { unit: 630, glyph: 0.62 }));
+
+// Multi-size ICO container (16x16 + 32x32 PNGs)
+function encodeIco(entries) {
+  const header = Buffer.alloc(6);
+  header.writeUInt16LE(0, 0); // reserved
+  header.writeUInt16LE(1, 2); // type 1 = ICO
+  header.writeUInt16LE(entries.length, 4);
+
+  let offset = 6 + entries.length * 16;
+  const dirs = [];
+  for (const { size, png } of entries) {
+    const dir = Buffer.alloc(16);
+    dir[0] = size === 256 ? 0 : size;
+    dir[1] = size === 256 ? 0 : size;
+    dir[2] = 0;
+    dir[3] = 0;
+    dir.writeUInt16LE(1, 4);
+    dir.writeUInt16LE(32, 6);
+    dir.writeUInt32LE(png.length, 8);
+    dir.writeUInt32LE(offset, 12);
+    dirs.push(dir);
+    offset += png.length;
+  }
+  return Buffer.concat([header, ...dirs, ...entries.map((e) => e.png)]);
+}
+
+write(
+  "public/favicon.ico",
+  encodeIco([
+    { size: 16, png: png16 },
+    { size: 32, png: png32 },
+  ])
+);

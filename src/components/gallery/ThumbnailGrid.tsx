@@ -28,6 +28,7 @@ interface ThumbnailGridProps {
   onRemove: (index: number) => void;
   onRemoveSelected: () => void;
   showSelectionControls?: boolean;
+  hideItems?: boolean;
   className?: string;
 }
 
@@ -43,6 +44,7 @@ const ThumbnailGrid: React.FC<ThumbnailGridProps> = ({
   onRemove,
   onRemoveSelected,
   showSelectionControls = true,
+  hideItems = false,
   className,
 }) => {
   const { t } = useTranslation();
@@ -122,7 +124,7 @@ const ThumbnailGrid: React.FC<ThumbnailGridProps> = ({
       </div>
 
       {/* Grid/List content */}
-      {items.length > 0 ? (
+      {hideItems ? null : items.length > 0 ? (
         <div
           className={cn(
             viewMode === 'grid'

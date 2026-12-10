@@ -14,7 +14,7 @@ export default defineConfig({
     tsconfigPaths(),
     VitePWA({
       registerType: "autoUpdate",
-      includeAssets: ["vite.svg", "icons/*.png", "og.png"],
+      includeAssets: ["favicon.ico", "vite.svg", "icons/*.png", "og.png"],
       manifest: {
         name: "ImageProx - Image Optimizer",
         short_name: "ImageProx",
@@ -47,12 +47,40 @@ export default defineConfig({
             purpose: "maskable",
           },
         ],
+        file_handlers: [
+          {
+            action: "/",
+            accept: {
+              "image/*": [".png", ".jpg", ".jpeg", ".webp", ".avif", ".heic", ".heif", ".gif"],
+            },
+          },
+        ],
+        share_target: {
+          action: "/",
+          method: "POST",
+          enctype: "multipart/form-data",
+          params: {
+            files: [
+              {
+                name: "images",
+                accept: ["image/*"],
+              },
+            ],
+          },
+        },
       },
       workbox: {
-        globPatterns: ["**/*.{js,css,html,ico,png,svg,woff2}"],
-        // The HEIC decoder is ~1.3MB and only needed when a HEIC is uploaded,
-        // so keep it out of the precache and let it load on demand.
-        globIgnores: ["**/heic2any-*.js"],
+        globPatterns: ["**/*.{js,css,html,ico,png,svg,woff2,json}"],
+        // The HEIC decoder (~1.3MB) and opt-in Transformers.js runtime (~588KB)
+        // load on demand, so keep them out of the initial PWA precache.
+        globIgnores: [
+          "**/heic2any-*.js",
+          "**/transformers.web-*.js",
+          "**/visionAi.worker-*.js",
+          "**/jspdf*.js",
+          "**/pptxgen*.js",
+          "**/html2canvas*.js",
+        ],
         runtimeCaching: [
           {
             urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
@@ -69,6 +97,44 @@ export default defineConfig({
       },
     }),
   ],
+  optimizeDeps: {
+    exclude: [
+      "@jsquash/avif",
+      "@jsquash/jpeg",
+      "@jsquash/png",
+      "@jsquash/webp",
+    ],
+  },
+  worker: {
+    format: "es",
+  },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          "vendor-react": ["react", "react-dom"],
+          "vendor-radix": [
+            "@radix-ui/react-checkbox",
+            "@radix-ui/react-dialog",
+            "@radix-ui/react-label",
+            "@radix-ui/react-progress",
+            "@radix-ui/react-radio-group",
+            "@radix-ui/react-select",
+            "@radix-ui/react-slider",
+            "@radix-ui/react-switch",
+            "@radix-ui/react-tabs",
+          ],
+          "vendor-i18n": [
+            "i18next",
+            "i18next-browser-languagedetector",
+            "i18next-http-backend",
+            "react-i18next",
+          ],
+          "vendor-zip": ["jszip", "file-saver"],
+        },
+      },
+    },
+  },
   test: {
     globals: true,
     environment: "jsdom",

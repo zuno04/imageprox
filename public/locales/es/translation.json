@@ -2,7 +2,9 @@
   "greeting": "¡Hola!",
   "languageName": "Español",
   "header": {
-    "title": "ImageProx"
+    "title": "ImageProx",
+    "privacyBadge": "100 % Local · 0 Subidas",
+    "lifetimeSaved": "{{size}} ahorrados ({{count}})"
   },
   "footer": {
     "copyright": "ImageProx © {{year}}. Creado con React, Vite, TypeScript & Shadcn/ui.",
@@ -25,7 +27,8 @@
     "removeTitle": "Eliminar {{fileName}}",
     "pasteHint": "o pega desde el portapapeles (Ctrl+V)",
     "dropzoneActive": "Suelta los archivos aquí...",
-    "urlImport": "Importar desde URL"
+    "urlImport": "Importar desde URL",
+    "trySample": "Probar foto de ejemplo"
   },
   "convertAction": {
     "cardTitle": "Procesar imágenes",
@@ -58,7 +61,13 @@
     "errorUnknown": "Error desconocido.",
     "reducedFileNamePrefix": "Reducido_",
     "previewMode": "Modo de vista previa",
-    "livePreview": "Vista previa en vivo"
+    "livePreview": "Vista previa en vivo",
+    "qualitySliderLabel": "Calidad: {{quality}}%",
+    "estimatedSize": "Est. ~{{size}}",
+    "autoTuneButton": "Auto-ajuste (≥96 % fidelidad)",
+    "autoTuning": "Ajustando calidad...",
+    "autoTuned": "Ajustado al {{quality}}% ({{fidelity}}% fidelidad, ~{{size}})",
+    "wasmCodecsLabel": "Códecs Pro WASM (MozJPEG · OxiPNG · AVIF universal)"
   },
   "downloadResults": {
     "cardTitle": "Descargar resultados",
@@ -73,7 +82,11 @@
     "compressedSize": "Comprimido: {{size}}",
     "copyTitle": "Copiar la imagen al portapapeles",
     "shareTitle": "Compartir {{fileName}}",
-    "shareCard": "Compartir tarjeta de ahorro"
+    "shareCard": "Compartir tarjeta de ahorro",
+    "saveToFolder": "Guardar en carpeta",
+    "savedToFolder": "¡Imágenes guardadas en la carpeta!",
+    "copyDataUri": "Copiar Data URI Base64",
+    "dataUriCopied": "¡Data URI copiado!"
   },
   "presets": {
     "title": "Preajustes rápidos",
@@ -88,13 +101,19 @@
     "print": "Impresión",
     "printDesc": "Alta calidad para impresión (máx 10MB, 4096px)",
     "custom": "Personalizado",
-    "customDesc": "Tus ajustes personalizados"
+    "customDesc": "Tus ajustes personalizados",
+    "savePlaceholder": "Nombre del ajuste...",
+    "saveButton": "Guardar",
+    "saved": "¡Ajuste guardado!",
+    "deleteCustom": "Eliminar {{name}}"
   },
   "comparison": {
     "title": "Comparación Antes/Después",
     "before": "Antes",
     "after": "Después",
-    "toggle": "Alternar vista de comparación"
+    "toggle": "Alternar vista de comparación",
+    "fidelity": "Fidelidad visual: {{percent}}%",
+    "heatmap": "Mapa de diferencias"
   },
   "editor": {
     "title": "Editor de imagen",
@@ -114,7 +133,10 @@
     "completed": "{{count}} imágenes completadas",
     "failed": "Falló el procesamiento de {{count}} imágenes",
     "pending": "Pendiente",
-    "error": "Error"
+    "error": "Error",
+    "cancel": "Cancelar lote",
+    "cancelled": "Procesamiento cancelado.",
+    "retryFailed": "Reintentar ({{count}})"
   },
   "toast": {
     "processingStarted": "Procesando {{count}} imágenes...",
@@ -168,7 +190,13 @@
     "sizes": "Tamaños de salida",
     "generate": "Generar todos los tamaños",
     "srcsetHint": "Fragmento HTML srcset incluido",
-    "downloadAll": "Descargar todos los tamaños"
+    "downloadAll": "Descargar todos los tamaños",
+    "tabResponsive": "Responsivo",
+    "tabFavicon": "Favicon y PWA",
+    "tabSocial": "Social / OG",
+    "faviconDesc": "Genera iconos de 16px, 32px, Apple Touch (180px), 192px, 512px y maskable.",
+    "socialDesc": "Genera Open Graph (1200×630), Cuadrado (1080×1080) e Historia (1080×1920).",
+    "generating": "Generando..."
   },
   "gallery": {
     "viewList": "Vista de lista",
@@ -197,7 +225,9 @@
     "qualitySuggestion": "Calidad sugerida",
     "qualityReason": "Basado en tipo de contenido",
     "photographic": "Contenido fotográfico detectado",
-    "graphic": "Gráfico/ilustración detectado"
+    "graphic": "Gráfico/ilustración detectado",
+    "smartNameAction": "Nombre SEO inteligente y copiar alt",
+    "smartNamed": "Renombrado a {{name}} (alt copiado)"
   },
   "pwa": {
     "installPrompt": "Instalar ImageProx",
@@ -232,6 +262,146 @@
       "bottomLeft": "Abajo a la izquierda",
       "bottomRight": "Abajo a la derecha",
       "center": "Centro"
-    }
+    },
+    "modeText": "Texto",
+    "modeImage": "Logo / Imagen",
+    "uploadLogo": "Subir imagen de marca de agua (PNG/WebP)",
+    "color": "Color",
+    "tiled": "Repetir en diagonal"
+  },
+  "a11y": {
+    "skipToContent": "Ir al contenido principal"
+  },
+  "exif": {
+    "title": "Metadatos e información EXIF",
+    "description": "Inspeccionado localmente en tu navegador — sin subidas.",
+    "inspectTitle": "Inspeccionar metadatos de {{fileName}}",
+    "gpsDetected": "¡Datos de ubicación GPS detectados! Elimina los metadatos para proteger tu privacidad.",
+    "exifDetected": "Metadatos EXIF presentes (cámara/software).",
+    "clean": "No se detectaron metadatos EXIF ni GPS.",
+    "stripButton": "Eliminar todos los metadatos",
+    "strippedSuccess": "Metadatos eliminados.",
+    "stripError": "Error al eliminar metadatos.",
+    "fileName": "Archivo",
+    "fileSize": "Tamaño",
+    "mimeType": "Tipo",
+    "dimensions": "Dimensiones",
+    "cameraMake": "Marca",
+    "cameraModel": "Modelo",
+    "dateTime": "Fecha",
+    "exposure": "Exposición",
+    "aperture": "Apertura",
+    "iso": "ISO",
+    "focalLength": "Distancia focal",
+    "software": "Software"
+  },
+  "batch": {
+    "rotateAll": "Rotar todo 90°",
+    "grayscaleAll": "Todo en grises"
+  },
+  "preview": {
+    "zoomOut": "Alejar",
+    "zoomIn": "Acercar",
+    "rotateView": "Rotar vista",
+    "rotateEdit": "Rotar imagen (90°)",
+    "grayscale": "Escala de grises",
+    "openEditor": "Editar (recortar, ajustar)",
+    "applyToList": "Aplicar a la lista",
+    "close": "Cerrar (Esc)"
+  },
+  "command": {
+    "title": "Paleta de comandos",
+    "button": "Comandos",
+    "placeholder": "Escribe un comando o ajuste...",
+    "empty": "No hay comandos coincidentes.",
+    "toggleTheme": "Cambiar tema claro / oscuro"
+  },
+  "benchmark": {
+    "button": "Comparar",
+    "title": "Laboratorio de formatos",
+    "subtitle": "Comparando AVIF, WebP, JPEG y PNG para {{name}} ({{size}})",
+    "running": "Probando formatos localmente...",
+    "smallest": "Más ligero",
+    "useFormat": "Usar"
+  },
+  "palette": {
+    "title": "Paleta dominante",
+    "copyHex": "Copiar color {{hex}}"
+  },
+  "studio": {
+    "pillPrivacy": "Sin subidas al servidor",
+    "pillFormats": "AVIF · WebP · HEIC · EXIF",
+    "pillAi": "IA local y WebMCP"
+  },
+  "bot": {
+    "title": "ProxBot IA",
+    "modeOnDevice": "IA local + NLU",
+    "modeLocalNlu": "Piloto automático 100 % local",
+    "welcome": "¡Hola! Dime qué necesitas — ej. \"WebP bajo 300KB\", \"AVIF\", \"quitar GPS\" o \"procesar\".",
+    "placeholder": "ej. WebP bajo 300KB, sin EXIF...",
+    "send": "Enviar",
+    "chipWeb": "WebP bajo 400KB",
+    "chipAvif": "AVIF mínimo",
+    "chipPrivacy": "Quitar EXIF/GPS",
+    "chipProcess": "Procesar ahora",
+    "appliedWeb": "Configurado para Web: WebP, 1920px máx., sin EXIF.",
+    "appliedAvif": "Cambiado a AVIF para máxima compresión.",
+    "appliedJpeg": "Configurado en JPEG para máxima compatibilidad.",
+    "appliedPng": "Configurado en PNG sin pérdida.",
+    "appliedPrivacy": "Modo privacidad activo: se eliminarán EXIF y GPS.",
+    "appliedSize": "Tamaño máximo objetivo actualizado.",
+    "runningProcess": "Iniciando procesamiento de {{count}} imagen(es)...",
+    "runningDownload": "Preparando descarga ZIP de {{converted}} imagen(es)...",
+    "help": "Prueba \"WebP bajo 300KB\", \"AVIF\", \"quitar GPS\", \"procesar\" o \"descargar\"."
+  },
+  "restore": {
+    "tab": "Restaurar",
+    "description": "Restauración DSP 100 % local: elimina artefactos JPEG, equilibra colores y mejora la nitidez.",
+    "autoAll": "Auto-restaurar foto",
+    "denoise": "Reducir ruido / bloques",
+    "autoColor": "Color y contraste auto",
+    "deblur": "Enfocar / Nitidez",
+    "applied": "¡Restauración aplicada!",
+    "error": "Error al restaurar la imagen.",
+    "neuralTitle": "Escalado IA 2× (Opcional)",
+    "neuralDesc": "Descarga el modelo Swin2SR (~5 MB) una vez en la caché del navegador (WebGPU/WASM).",
+    "neuralButton": "Ejecutar IA 2×",
+    "upscaleDone": "¡Escalado IA 2× completado!"
+  },
+  "camera": {
+    "title": "Cámara y escáner de documentos",
+    "description": "Captura fotos, selfies o documentos multipágina — 100 % local.",
+    "takePhotoBtn": "Cámara / Selfie",
+    "scanDocBtn": "Escanear documento",
+    "scanCleanTitle": "Recortar y limpiar como documento",
+    "scanApplied": "¡Documento recortado y mejorado!",
+    "modePhoto": "Foto / Selfie",
+    "modeScan": "Escanear Documento",
+    "switchCamera": "Cambiar cámara",
+    "autoCrop": "Recorte automático",
+    "style_magic": "Color mágico",
+    "style_bw": "B/N",
+    "style_original": "Original",
+    "takePhoto": "Tomar foto",
+    "scanPage": "Escanear página",
+    "capturedCount": "{{count}} capturado(s)",
+    "addToStudio": "Añadir {{count}} al Estudio",
+    "unsupported": "La API de cámara no está disponible en este navegador.",
+    "permissionDenied": "Permiso de cámara denegado. Habilítalo en la configuración del navegador.",
+    "startError": "No se pudo iniciar la cámara.",
+    "captureError": "Error al capturar la imagen."
+  },
+  "export": {
+    "pdfButton": "Exportar PDF",
+    "pdfReady": "¡Documento PDF listo!",
+    "pdfError": "Error al generar el PDF.",
+    "pptxButton": "PowerPoint (.pptx)",
+    "pptxReady": "¡Presentación PowerPoint lista!",
+    "pptxError": "Error al generar la presentación."
+  },
+  "donate": {
+    "button": "Donar",
+    "tooltip": "Apoyar a ImageProx en Selar ShowLove",
+    "footerLink": "Apoyar / Donar"
   }
 }

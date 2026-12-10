@@ -1,22 +1,41 @@
-import React, { useState, useMemo, useEffect } from "react";
+import React, { useState, useMemo, useEffect, Suspense, lazy } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
-import { Download, FileText, Eye, SplitSquareHorizontal, Copy, Layers, PenLine, Share2 } from "lucide-react";
+import {
+  Download,
+  FileText,
+  Eye,
+  SplitSquareHorizontal,
+  Copy,
+  Layers,
+  PenLine,
+  Share2,
+  FolderOutput,
+  Sparkles,
+  Code2,
+  FileDown,
+  Presentation,
+} from "lucide-react";
 import { generateZip } from "@/lib/jzip";
+import { exportImagesToPdf } from "@/lib/pdfExport";
+import { exportImagesToPptx } from "@/lib/pptxExport";
+import {
+  exportImagesToDirectoryOrZip,
+  supportsDirectoryExport,
+} from "@/lib/fileSystemExport";
+import { generateSmartNameAndAlt } from "@/lib/aiNaming";
 import {
   buildSavingsCard,
   dataUrlToFile,
   shareFiles,
 } from "@/lib/share";
-import AdvancedImagePreviewModal, {
-  type ImageObject as ModalImageObject,
-} from "@/components/modals/AdvancedImagePreviewModal";
+import type { ImageObject as ModalImageObject } from "@/components/modals/AdvancedImagePreviewModal";
 import BeforeAfterSlider from "@/components/comparison/BeforeAfterSlider";
 import ThumbnailGrid from "@/components/gallery/ThumbnailGrid";
+import ColorPaletteBar from "@/components/gallery/ColorPaletteBar";
 import StatsDashboard from "@/components/stats/StatsDashboard";
-import ResponsiveGenerator from "@/components/responsive/ResponsiveGenerator";
 import {
   Dialog,
   DialogContent,
@@ -29,14 +48,23 @@ import type { ConvertedImage, ViewMode } from "@/types";
 import { loadFromLocalStorage, saveToLocalStorage } from "@/lib/utils";
 import { v4 as uuidv4 } from "uuid";
 
+const AdvancedImagePreviewModal = lazy(
+  () => import("@/components/modals/AdvancedImagePreviewModal")
+);
+const ResponsiveGenerator = lazy(
+  () => import("@/components/responsive/ResponsiveGenerator")
+);
+
 interface FileRenderDownloadProps {
   converted: ConvertedImage[];
   originalFiles?: File[];
   onOpenRenamer?: () => void;
+  onSmartRename?: (index: number, newName: string) => void;
   onApplyEdit: (editedImage: {
     newSrc: string;
     originalIndex: number;
   }) => void;
+  downloadAllTriggerRef?: React.MutableRefObject<(() => void) | null>;
 }
 
 interface ConvertedWithId {
@@ -49,6 +77,8 @@ const FileRenderDownload: React.FC<FileRenderDownloadProps> = ({
   originalFiles,
   onApplyEdit,
   onOpenRenamer,
+  onSmartRename,
+  downloadAllTriggerRef,
 }) => {
   const { t } = useTranslation();
 
@@ -69,10 +99,18 @@ const FileRenderDownload: React.FC<FileRenderDownloadProps> = ({
 
   const selection = useSelection(convertedWithIds);
 
-  // Calculate stats
+  useEffect(() => {
+    selection.deselectAll();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [converted]);
+
+  // Calculate stats only over files that succeeded
   const stats = useMemo(() => {
     const totalOriginalSize = originalFiles
-      ? originalFiles.reduce((acc, f) => acc + f.size, 0)
+      ? converted.reduce((acc, img, idx) => {
+          const srcFile = originalFiles[img.sourceIndex ?? idx];
+          return acc + (srcFile?.size ?? 0);
+        }, 0)
       : 0;
 
     const totalProcessedSize = converted.reduce((acc, img) => {
@@ -95,23 +133,109 @@ const FileRenderDownload: React.FC<FileRenderDownloadProps> = ({
     };
   }, [converted, originalFiles]);
 
-  const downloadImagesZip = () => {
+  const downloadImagesZip = async () => {
     if (converted.length > 0) {
       toast.info(t("toast.downloadStarted"));
-      generateZip(converted);
+      try {
+        await generateZip(converted);
+        toast.success(t("toast.downloadComplete"));
+      } catch {
+        toast.error(t("toast.copyError"));
+      }
+    }
+  };
+
+  useEffect(() => {
+    if (downloadAllTriggerRef) {
+      downloadAllTriggerRef.current = () => {
+        if (converted.length > 0) downloadImagesZip();
+      };
+    }
+  });
+
+  const handleSaveToFolder = async () => {
+    if (converted.length === 0) return;
+    const outcome = await exportImagesToDirectoryOrZip(converted);
+    if (outcome === "directory") {
+      toast.success(t("downloadResults.savedToFolder"));
+    } else if (outcome === "zip") {
       toast.success(t("toast.downloadComplete"));
     }
   };
 
-  const downloadSelected = () => {
+  const handleSmartNameAndAlt = async (image: ConvertedImage, index: number) => {
+    try {
+      const file = dataUrlToFile(image.image_data, image.image_name);
+      const suggestion = await generateSmartNameAndAlt(file, image.image_name);
+      const extMatch = image.image_name.match(/\.[^/.]+$/);
+      const ext = extMatch ? extMatch[0] : ".jpg";
+      const nextName = `${suggestion.slug}${ext}`;
+      onSmartRename?.(index, nextName);
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(suggestion.altText).catch(() => {});
+      }
+      toast.success(
+        t("ai.smartNamed", { name: nextName, alt: suggestion.altText })
+      );
+    } catch {
+      toast.error(t("toast.copyError"));
+    }
+  };
+
+  const copyDataUri = async (image: ConvertedImage) => {
+    try {
+      await navigator.clipboard.writeText(image.image_data);
+      toast.success(t("downloadResults.dataUriCopied"));
+    } catch {
+      toast.error(t("toast.copyError"));
+    }
+  };
+
+  const handleExportPdf = async () => {
+    const target = selection.hasSelection
+      ? convertedWithIds
+          .filter((c) => selection.selectedIds.has(c.id))
+          .map((c) => c.image)
+      : converted;
+    if (target.length === 0) return;
+    toast.info(t("toast.downloadStarted"));
+    try {
+      await exportImagesToPdf(target);
+      toast.success(t("export.pdfReady"));
+    } catch {
+      toast.error(t("export.pdfError"));
+    }
+  };
+
+  const handleExportPptx = async () => {
+    const target = selection.hasSelection
+      ? convertedWithIds
+          .filter((c) => selection.selectedIds.has(c.id))
+          .map((c) => c.image)
+      : converted;
+    if (target.length === 0) return;
+    toast.info(t("toast.downloadStarted"));
+    try {
+      await exportImagesToPptx(target);
+      toast.success(t("export.pptxReady"));
+    } catch {
+      toast.error(t("export.pptxError"));
+    }
+  };
+
+  const downloadSelected = async () => {
     const selectedImages = convertedWithIds
       .filter((c) => selection.selectedIds.has(c.id))
       .map((c) => c.image);
 
     if (selectedImages.length > 0) {
       toast.info(t("toast.downloadStarted"));
-      generateZip(selectedImages);
-      toast.success(t("toast.downloadComplete"));
+      try {
+        await generateZip(selectedImages);
+        toast.success(t("toast.downloadComplete"));
+      } catch {
+        toast.error(t("toast.copyError"));
+      }
     }
   };
 
@@ -188,8 +312,15 @@ const FileRenderDownload: React.FC<FileRenderDownloadProps> = ({
   };
 
   const handleViewModeChange = (mode: ViewMode) => {
-    setViewMode(mode);
-    saveToLocalStorage("downloadViewMode", mode);
+    const update = () => {
+      setViewMode(mode);
+      saveToLocalStorage("downloadViewMode", mode);
+    };
+    if (typeof document !== "undefined" && "startViewTransition" in document) {
+      (document as Document & { startViewTransition: (cb: () => void) => void }).startViewTransition(update);
+    } else {
+      update();
+    }
   };
 
   /**
@@ -245,6 +376,9 @@ const FileRenderDownload: React.FC<FileRenderDownloadProps> = ({
             <StatsDashboard {...stats} compact />
           )}
 
+          {/* Extracted Dominant Color Palette from first output */}
+          <ColorPaletteBar source={converted[0]?.image_data ?? null} />
+
           <Button
             type="button"
             variant="outline"
@@ -267,7 +401,7 @@ const FileRenderDownload: React.FC<FileRenderDownloadProps> = ({
                   size="sm"
                   onClick={() => setComparisonIndex(null)}
                 >
-                  Close
+                  {t("preview.close")}
                 </Button>
               </div>
               <BeforeAfterSlider
@@ -317,7 +451,15 @@ const FileRenderDownload: React.FC<FileRenderDownloadProps> = ({
             <>
               {/* View mode toggle + selection */}
               <ThumbnailGrid
-                items={[]}
+                items={convertedWithIds.map((c) => ({
+                  id: c.id,
+                  name: c.image.image_name,
+                  size: Math.ceil(
+                    ((c.image.image_data.split(",")[1] || "").length * 3) / 4
+                  ),
+                  thumbnail: c.image.image_data,
+                  downloadUrl: c.image.image_data,
+                }))}
                 viewMode={viewMode}
                 onViewModeChange={handleViewModeChange}
                 selectedIds={selection.selectedIds}
@@ -328,28 +470,76 @@ const FileRenderDownload: React.FC<FileRenderDownloadProps> = ({
                 onRemove={() => {}}
                 onRemoveSelected={() => {}}
                 showSelectionControls={selection.hasSelection}
+                hideItems
               />
 
               {/* List of converted images */}
               <div className="border rounded-lg p-4 max-h-96 overflow-y-auto space-y-2 bg-card text-card-foreground">
                 <ul className="space-y-2">
-                  {converted.map((image, index) => (
+                  {converted.map((image, index) => {
+                    const outBytes = Math.ceil(
+                      ((image.image_data.split(",")[1] || "").length * 3) / 4
+                    );
+                    const origBytes =
+                      originalFiles?.[image.sourceIndex ?? index]?.size ?? 0;
+                    const savedPct =
+                      origBytes > 0
+                        ? Math.round(((origBytes - outBytes) / origBytes) * 100)
+                        : 0;
+                    return (
                     <li
                       key={index}
-                      className="flex items-center justify-between p-2 hover:bg-muted/50 rounded-md transition-colors"
+                      className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-2.5 hover:bg-muted/50 rounded-md transition-colors"
                     >
-                      <a
-                        download={image.image_name}
-                        href={image.image_data}
-                        title={t("downloadResults.downloadTitle", {
-                          fileName: image.image_name,
-                        })}
-                        className="flex items-center space-x-2 text-sm text-primary hover:underline truncate"
-                      >
-                        <FileText size={18} className="flex-shrink-0" />
-                        <span className="truncate">{image.image_name}</span>
-                      </a>
+                      <div className="min-w-0 flex-1">
+                        <a
+                          download={image.image_name}
+                          href={image.image_data}
+                          title={t("downloadResults.downloadTitle", {
+                            fileName: image.image_name,
+                          })}
+                          className="flex items-center space-x-2 text-sm text-primary hover:underline truncate"
+                        >
+                          <FileText size={18} className="flex-shrink-0" aria-hidden="true" />
+                          <span className="truncate font-medium">{image.image_name}</span>
+                        </a>
+                        <div className="flex items-center gap-2 text-xs text-muted-foreground mt-0.5 tabular-nums pl-6">
+                          {origBytes > 0 && (
+                            <span>{formatBytes(origBytes)} →</span>
+                          )}
+                          <span className="font-medium text-foreground">
+                            {formatBytes(outBytes)}
+                          </span>
+                          {origBytes > 0 && savedPct > 0 && (
+                            <span className="px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 font-semibold">
+                              -{savedPct}%
+                            </span>
+                          )}
+                        </div>
+                      </div>
                       <div className="flex flex-wrap items-center justify-end gap-1">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="icon"
+                          className="h-8 w-8 p-1"
+                          onClick={() => copyDataUri(image)}
+                          aria-label={t("downloadResults.copyDataUri")}
+                          title={t("downloadResults.copyDataUri")}
+                        >
+                          <Code2 size={16} aria-hidden="true" />
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="icon"
+                          className="h-8 w-8 p-1"
+                          onClick={() => handleSmartNameAndAlt(image, index)}
+                          aria-label={t("ai.smartNameAction")}
+                          title={t("ai.smartNameAction")}
+                        >
+                          <Sparkles size={16} aria-hidden="true" />
+                        </Button>
                         <Button
                           type="button"
                           variant="outline"
@@ -432,28 +622,60 @@ const FileRenderDownload: React.FC<FileRenderDownloadProps> = ({
                         </Button>
                       </div>
                     </li>
-                  ))}
+                    );
+                  })}
                 </ul>
               </div>
             </>
           )}
 
           {/* Download buttons */}
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Button
               onClick={downloadImagesZip}
               disabled={converted.length === 0}
               className="flex-1"
             >
-              <Download size={18} className="mr-2" />
+              <Download size={18} className="mr-2" aria-hidden="true" />
               {t("downloadResults.downloadAllZip")}
             </Button>
+            {supportsDirectoryExport() && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={handleSaveToFolder}
+                disabled={converted.length === 0}
+              >
+                <FolderOutput size={18} className="mr-2" aria-hidden="true" />
+                {t("downloadResults.saveToFolder")}
+              </Button>
+            )}
             {selection.hasSelection && (
               <Button onClick={downloadSelected} variant="outline">
-                <Download size={18} className="mr-2" />
+                <Download size={18} className="mr-2" aria-hidden="true" />
                 {t("gallery.selected", { count: selection.selectedCount })}
               </Button>
             )}
+            <Button
+              type="button"
+              variant="outline"
+              onClick={handleExportPdf}
+              disabled={converted.length === 0}
+              className="min-h-10"
+            >
+              <FileDown size={17} className="mr-1.5" aria-hidden="true" />
+              {t("export.pdfButton")}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={handleExportPptx}
+              disabled={converted.length === 0}
+              className="min-h-10"
+            >
+              <Presentation size={17} className="mr-1.5" aria-hidden="true" />
+              {t("export.pptxButton")}
+            </Button>
           </div>
 
           {/* Responsive sizes dialog */}
@@ -468,39 +690,43 @@ const FileRenderDownload: React.FC<FileRenderDownloadProps> = ({
                 <DialogTitle>{t("responsive.title")}</DialogTitle>
               </DialogHeader>
               {responsiveIndex !== null && converted[responsiveIndex] && (
-                <ResponsiveGenerator
-                  imageSrc={converted[responsiveIndex].image_data}
-                  imageName={converted[responsiveIndex].image_name}
-                  onDownload={(generated) => {
-                    generateZip(
-                      generated.map((img) => ({
-                        image_name: img.name,
-                        image_data: img.data,
-                      }))
-                    );
-                    toast.success(t("toast.downloadComplete"));
-                  }}
-                />
+                <Suspense fallback={<div className="py-8 text-center text-sm text-muted-foreground">Loading...</div>}>
+                  <ResponsiveGenerator
+                    imageSrc={converted[responsiveIndex].image_data}
+                    imageName={converted[responsiveIndex].image_name}
+                    onDownload={async (generated) => {
+                      await generateZip(
+                        generated.map((img) => ({
+                          image_name: img.name,
+                          image_data: img.data,
+                        }))
+                      );
+                      toast.success(t("toast.downloadComplete"));
+                    }}
+                  />
+                </Suspense>
               )}
             </DialogContent>
           </Dialog>
 
           {/* Preview Modal */}
           {previewIndex !== null && (
-            <AdvancedImagePreviewModal
-              isOpen={previewIndex !== null}
-              onClose={() => setPreviewIndex(null)}
-              images={converted.map(
-                (img): ModalImageObject => ({
-                  src: img.image_data,
-                  alt: `Preview of ${img.image_name}`,
-                  title: img.image_name,
-                })
-              )}
-              currentIndex={previewIndex}
-              onNavigate={(newIndex) => setPreviewIndex(newIndex)}
-              onApplyEdit={onApplyEdit}
-            />
+            <Suspense fallback={null}>
+              <AdvancedImagePreviewModal
+                isOpen={previewIndex !== null}
+                onClose={() => setPreviewIndex(null)}
+                images={converted.map(
+                  (img): ModalImageObject => ({
+                    src: img.image_data,
+                    alt: `Preview of ${img.image_name}`,
+                    title: img.image_name,
+                  })
+                )}
+                currentIndex={previewIndex}
+                onNavigate={(newIndex) => setPreviewIndex(newIndex)}
+                onApplyEdit={onApplyEdit}
+              />
+            </Suspense>
           )}
         </>
       ) : (

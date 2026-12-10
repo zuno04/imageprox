@@ -52,9 +52,9 @@ const ThumbnailCard: React.FC<ThumbnailCardProps> = ({
   return (
     <div
       className={cn(
-        'relative group rounded-lg border bg-card overflow-hidden transition-all duration-200',
+        'studio-card-3d studio-fade-up relative group rounded-lg border bg-card overflow-hidden transition-all duration-200',
         isSelected && 'ring-2 ring-primary border-primary',
-        'hover:shadow-md'
+        'hover:shadow-lg'
       )}
       onClick={(e) => onSelect(id, e)}
     >

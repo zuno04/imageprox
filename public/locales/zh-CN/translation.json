@@ -2,7 +2,9 @@
   "greeting": "你好！",
   "languageName": "简体中文",
   "header": {
-    "title": "ImageProx"
+    "title": "ImageProx",
+    "privacyBadge": "100% 本地处理 · 零上传",
+    "lifetimeSaved": "累计节省 {{size}} ({{count}})"
   },
   "footer": {
     "copyright": "ImageProx © {{year}}. 使用 React、Vite、TypeScript 和 Shadcn/ui 构建。",
@@ -25,7 +27,8 @@
     "removeTitle": "移除 {{fileName}}",
     "pasteHint": "或从剪贴板粘贴 (Ctrl+V)",
     "dropzoneActive": "将文件拖放到这里...",
-    "urlImport": "从URL导入"
+    "urlImport": "从URL导入",
+    "trySample": "试用示例图片"
   },
   "convertAction": {
     "cardTitle": "处理图片",
@@ -58,7 +61,13 @@
     "errorUnknown": "未知错误。",
     "reducedFileNamePrefix": "已压缩_",
     "previewMode": "预览模式",
-    "livePreview": "实时预览"
+    "livePreview": "实时预览",
+    "qualitySliderLabel": "质量：{{quality}}%",
+    "estimatedSize": "预计 ~{{size}}",
+    "autoTuneButton": "智能调优（≥96% 保真度）",
+    "autoTuning": "正在调优质量...",
+    "autoTuned": "已调优至 {{quality}}%（保真度 {{fidelity}}%，约 {{size}}）",
+    "wasmCodecsLabel": "WASM 专业编码器（MozJPEG · OxiPNG · 通用 AVIF）"
   },
   "downloadResults": {
     "cardTitle": "下载结果",
@@ -73,7 +82,11 @@
     "compressedSize": "压缩后：{{size}}",
     "copyTitle": "复制图片到剪贴板",
     "shareTitle": "分享 {{fileName}}",
-    "shareCard": "分享节省卡片"
+    "shareCard": "分享节省卡片",
+    "saveToFolder": "保存到文件夹",
+    "savedToFolder": "已将所有图片保存到文件夹！",
+    "copyDataUri": "复制 Base64 Data URI",
+    "dataUriCopied": "已复制 Data URI！"
   },
   "presets": {
     "title": "快速预设",
@@ -88,13 +101,19 @@
     "print": "打印",
     "printDesc": "高质量打印（最大10MB，4096px）",
     "custom": "自定义",
-    "customDesc": "您的自定义设置"
+    "customDesc": "您的自定义设置",
+    "savePlaceholder": "新预设名称...",
+    "saveButton": "保存预设",
+    "saved": "自定义预设已保存！",
+    "deleteCustom": "删除预设 {{name}}"
   },
   "comparison": {
     "title": "前后对比",
     "before": "之前",
     "after": "之后",
-    "toggle": "切换对比视图"
+    "toggle": "切换对比视图",
+    "fidelity": "视觉保真度：{{percent}}%",
+    "heatmap": "像素差异热力图"
   },
   "editor": {
     "title": "图片编辑器",
@@ -114,7 +133,10 @@
     "completed": "已完成 {{count}} 张图片",
     "failed": "{{count}} 张图片处理失败",
     "pending": "待处理",
-    "error": "错误"
+    "error": "错误",
+    "cancel": "取消批处理",
+    "cancelled": "批处理已取消。",
+    "retryFailed": "重试失败项 ({{count}})"
   },
   "toast": {
     "processingStarted": "正在处理 {{count}} 张图片...",
@@ -168,7 +190,13 @@
     "sizes": "输出尺寸",
     "generate": "生成所有尺寸",
     "srcsetHint": "包含 HTML srcset 代码片段",
-    "downloadAll": "下载所有尺寸"
+    "downloadAll": "下载所有尺寸",
+    "tabResponsive": "响应式",
+    "tabFavicon": "图标与 PWA",
+    "tabSocial": "社交卡片",
+    "faviconDesc": "生成 16px、32px、Apple Touch (180px)、192px、512px 及可遮罩 PWA 图标。",
+    "socialDesc": "生成居中裁剪的 Open Graph (1200×630)、方形 (1080×1080) 与竖屏 (1080×1920)。",
+    "generating": "生成中..."
   },
   "gallery": {
     "viewList": "列表视图",
@@ -197,7 +225,9 @@
     "qualitySuggestion": "建议质量",
     "qualityReason": "基于内容类型",
     "photographic": "检测到照片内容",
-    "graphic": "检测到图形/插图"
+    "graphic": "检测到图形/插图",
+    "smartNameAction": "智能 SEO 命名并复制 alt 文本",
+    "smartNamed": "已重命名为 {{name}}（已复制 alt 文本）"
   },
   "pwa": {
     "installPrompt": "安装 ImageProx",
@@ -232,6 +262,146 @@
       "bottomLeft": "左下",
       "bottomRight": "右下",
       "center": "居中"
-    }
+    },
+    "modeText": "文字",
+    "modeImage": "徽标 / 图片",
+    "uploadLogo": "上传水印图片 (PNG/WebP)",
+    "color": "颜色",
+    "tiled": "对角平铺"
+  },
+  "a11y": {
+    "skipToContent": "跳到主内容"
+  },
+  "exif": {
+    "title": "图片元数据与 EXIF",
+    "description": "完全在浏览器本地检查 — 不会上传。",
+    "inspectTitle": "检查 {{fileName}} 的元数据",
+    "gpsDetected": "检测到 GPS 位置信息！建议清除元数据以保护隐私。",
+    "exifDetected": "包含 EXIF 元数据（相机/软件信息）。",
+    "clean": "未检测到 EXIF 或 GPS 元数据。",
+    "stripButton": "清除所有元数据",
+    "strippedSuccess": "已清除元数据。",
+    "stripError": "清除元数据失败。",
+    "fileName": "文件",
+    "fileSize": "大小",
+    "mimeType": "类型",
+    "dimensions": "尺寸",
+    "cameraMake": "相机制造商",
+    "cameraModel": "相机型号",
+    "dateTime": "拍摄时间",
+    "exposure": "曝光时间",
+    "aperture": "光圈",
+    "iso": "ISO",
+    "focalLength": "焦距",
+    "software": "软件"
+  },
+  "batch": {
+    "rotateAll": "全部旋转 90°",
+    "grayscaleAll": "全部灰度"
+  },
+  "preview": {
+    "zoomOut": "缩小",
+    "zoomIn": "放大",
+    "rotateView": "旋转视图",
+    "rotateEdit": "旋转编辑 (90°)",
+    "grayscale": "灰度",
+    "openEditor": "编辑（裁剪、调整、翻转）",
+    "applyToList": "应用编辑到列表",
+    "close": "关闭 (Esc)"
+  },
+  "command": {
+    "title": "命令面板",
+    "button": "命令",
+    "placeholder": "输入命令或预设...",
+    "empty": "未找到匹配的命令。",
+    "toggleTheme": "切换浅色/深色主题"
+  },
+  "benchmark": {
+    "button": "格式对比",
+    "title": "格式对比实验室",
+    "subtitle": "对比 {{name}} ({{size}}) 的 AVIF、WebP、JPEG 与 PNG 效果",
+    "running": "正在本地测试所有格式...",
+    "smallest": "最小体积",
+    "useFormat": "使用"
+  },
+  "palette": {
+    "title": "主色调提取",
+    "copyHex": "复制颜色 {{hex}}"
+  },
+  "studio": {
+    "pillPrivacy": "零服务器上传",
+    "pillFormats": "AVIF · WebP · HEIC · EXIF",
+    "pillAi": "端侧 AI 与 WebMCP"
+  },
+  "bot": {
+    "title": "ProxBot 助手",
+    "modeOnDevice": "端侧 AI + 本地语义",
+    "modeLocalNlu": "100% 本地智能助手",
+    "welcome": "你好！请告诉我你的需求 — 例如“WebP 小于 300KB”、“AVIF”、“清除 GPS”或“开始处理”。",
+    "placeholder": "例如：WebP 小于 300KB、清除 EXIF...",
+    "send": "发送",
+    "chipWeb": "WebP 小于 400KB",
+    "chipAvif": "最小 AVIF",
+    "chipPrivacy": "清除 EXIF/GPS",
+    "chipProcess": "立即处理",
+    "appliedWeb": "已配置为网页优化：WebP 格式、最大 1920px、清除 EXIF。",
+    "appliedAvif": "已切换为 AVIF 格式以获得最高压缩率。",
+    "appliedJpeg": "已配置为高兼容性的 JPEG 输出。",
+    "appliedPng": "已配置为无损 PNG 输出。",
+    "appliedPrivacy": "隐私模式已开启：将自动清除 EXIF 与 GPS 元数据。",
+    "appliedSize": "已更新目标最大文件体积。",
+    "runningProcess": "正在开始处理 {{count}} 张图片...",
+    "runningDownload": "正在准备下载 {{converted}} 张图片的 ZIP...",
+    "help": "请尝试“WebP 小于 300KB”、“AVIF”、“清除 GPS”、“处理”或“下载”。"
+  },
+  "restore": {
+    "tab": "修复",
+    "description": "100% 本地 DSP 图像修复：去除 JPEG 噪点块、校正褪色并锐化模糊细节。",
+    "autoAll": "一键自动修复",
+    "denoise": "降噪 / 去块效应",
+    "autoColor": "自动色彩与对比度",
+    "deblur": "去模糊 / 锐化",
+    "applied": "图像修复已应用！",
+    "error": "图像修复失败。",
+    "neuralTitle": "2× 神经网络 AI 超分（按需下载）",
+    "neuralDesc": "首次使用时下载约 5 MB Swin2SR 模型至浏览器缓存（WebGPU/WASM）。",
+    "neuralButton": "运行 2× AI 超分",
+    "upscaleDone": "2× 神经网络 AI 超分完成！"
+  },
+  "camera": {
+    "title": "相机与文档扫描仪",
+    "description": "拍摄照片、自拍或多页文档 — 100% 在浏览器本地处理。",
+    "takePhotoBtn": "拍照 / 自拍",
+    "scanDocBtn": "扫描文档",
+    "scanCleanTitle": "自动裁剪并优化为扫描件",
+    "scanApplied": "文档已自动裁剪并优化！",
+    "modePhoto": "照片 / 自拍",
+    "modeScan": "文档扫描",
+    "switchCamera": "切换摄像头",
+    "autoCrop": "自动裁剪边距",
+    "style_magic": "智能增强",
+    "style_bw": "黑白",
+    "style_original": "原图",
+    "takePhoto": "拍摄照片",
+    "scanPage": "扫描此页",
+    "capturedCount": "已拍摄 {{count}} 张",
+    "addToStudio": "添加 {{count}} 张到工作台",
+    "unsupported": "当前浏览器不支持相机 API。",
+    "permissionDenied": "相机权限被拒绝，请在浏览器设置中允许访问相机。",
+    "startError": "无法启动相机。",
+    "captureError": "拍摄失败。"
+  },
+  "export": {
+    "pdfButton": "导出 PDF",
+    "pdfReady": "PDF 文档已就绪！",
+    "pdfError": "生成 PDF 失败。",
+    "pptxButton": "PowerPoint (.pptx)",
+    "pptxReady": "PowerPoint 演示文稿已就绪！",
+    "pptxError": "生成演示文稿失败。"
+  },
+  "donate": {
+    "button": "赞助支持",
+    "tooltip": "通过 Selar ShowLove 支持 ImageProx",
+    "footerLink": "赞助 / 捐赠"
   }
 }
