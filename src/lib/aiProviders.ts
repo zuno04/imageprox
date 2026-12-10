@@ -777,19 +777,19 @@ export async function editImageWithGeminiByok(
     .filter((m) => m.supportsImageEdit || /image|nano-banana/i.test(m.id))
     .map((m) => m.id);
 
+  const candidateDefaults =
+    liveImageModels.length > 0
+      ? liveImageModels
+      : ["gemini-3.1-flash-image-preview", "gemini-2.5-flash-image"];
+
   const modelsToTry = Array.from(
     new Set([
       ...(/image|nano-banana/i.test(selectedModel) ? [selectedModel] : []),
-      ...liveImageModels,
-      "gemini-3.1-flash-image-preview",
-      "gemini-3-pro-image-preview",
-      "nano-banana-pro-preview",
-      "gemini-2.5-flash-image",
-      "gemini-2.0-flash-exp-image-generation",
+      ...candidateDefaults,
     ])
   );
 
-  let lastError = "Gemini image editing failed";
+  const errors: string[] = [];
   for (const model of modelsToTry) {
     const res = await fetch(
       `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
@@ -817,8 +817,15 @@ export async function editImageWithGeminiByok(
       const errBody = (await res.json().catch(() => ({}))) as {
         error?: { message?: string };
       };
-      lastError =
+      const msg =
         errBody.error?.message || `${model} returned HTTP ${res.status}`;
+      if (res.status === 429 || /quota|limit:\s*0|billing/i.test(msg)) {
+        errors.unshift(
+          `${model}: ${msg} (Note: Google AI Studio free-tier keys often have 0 quota for image generation; enable billing or copy the Universal Prompt to gemini.google.com.)`
+        );
+      } else {
+        errors.push(`${model}: ${msg}`);
+      }
       continue;
     }
 
@@ -836,7 +843,11 @@ export async function editImageWithGeminiByok(
     const imagePart = parts.find((p) => p.inlineData?.data);
     if (!imagePart?.inlineData?.data) {
       const textMsg = parts.find((p) => p.text)?.text;
-      lastError = textMsg || `${model} did not return an edited image`;
+      errors.push(
+        textMsg
+          ? `${model}: ${textMsg}`
+          : `${model} did not return an edited image`
+      );
       continue;
     }
 
@@ -856,7 +867,7 @@ export async function editImageWithGeminiByok(
     });
   }
 
-  throw new Error(lastError);
+  throw new Error(errors[0] || "Gemini image editing failed");
 }
 
 export async function editImageWithOpenAiByok(
