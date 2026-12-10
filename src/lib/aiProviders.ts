@@ -660,7 +660,7 @@ export async function testByokConnection(
       },
       body: JSON.stringify({
         model: selectedModel,
-        max_tokens: 16,
+        max_tokens: 256,
         messages: [{ role: "user", content: "Reply with OK" }],
       }),
     });
@@ -1034,23 +1034,33 @@ Rules:
 
     const endpoint = resolveByokEndpoint(providerId);
     if (!endpoint) return null;
-    const res = await fetchWithCorsFallback(endpoint, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${key}`,
-      },
-      body: JSON.stringify({
-        model: selectedModel,
-        temperature: 0.2,
-        messages: [{ role: "user", content: msgContent }],
-      }),
-    });
+    const sendChat = (content: Array<Record<string, unknown>> | string) =>
+      fetchWithCorsFallback(endpoint, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${key}`,
+        },
+        body: JSON.stringify({
+          model: selectedModel,
+          temperature: 0.2,
+          max_tokens: 1024,
+          messages: [{ role: "user", content }],
+        }),
+      });
+
+    let res = await sendChat(msgContent);
+    if (!res.ok && Array.isArray(msgContent) && (res.status === 400 || res.status === 422)) {
+      // Model may be text-only; retry without image_url
+      res = await sendChat(plannerPrompt);
+    }
     if (!res.ok) return null;
     const json = (await res.json()) as {
-      choices?: Array<{ message?: { content?: string } }>;
+      choices?: Array<{ message?: { content?: string | null; reasoning?: string | null } }>;
     };
-    const text = json.choices?.[0]?.message?.content;
+    const text =
+      json.choices?.[0]?.message?.content ||
+      json.choices?.[0]?.message?.reasoning;
     return text ? parsePlanJson(text, info.shortName) : null;
   } catch {
     return null;
@@ -1277,7 +1287,7 @@ export async function synthesizeSkillLabelWithAi(
       },
       body: JSON.stringify({
         model: selectedModel,
-        max_tokens: 24,
+        max_tokens: 128,
         messages: [{ role: "user", content: ask }],
       }),
     });
