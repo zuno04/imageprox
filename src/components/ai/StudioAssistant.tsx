@@ -39,11 +39,13 @@ import {
   getActiveByokProviderId,
   getByokProviderInfo,
   getCuratedModels,
+  getCustomByokEndpoint,
   getSelectedByokModel,
   hasByokKey,
   removeEncryptedByokKey,
   saveEncryptedByokKey,
   setActiveByokProviderId,
+  setCustomByokEndpoint,
   setSelectedByokModel,
   synthesizeSkillLabelWithAi,
   testByokConnection,
@@ -134,6 +136,9 @@ const StudioAssistant: React.FC<StudioAssistantProps> = ({
   const [modelsLive, setModelsLive] = useState(false);
   const [modelBrowserOpen, setModelBrowserOpen] = useState(false);
   const [modelFilter, setModelFilter] = useState("");
+  const [customEndpoint, setCustomEndpoint] = useState<string>(() =>
+    getCustomByokEndpoint()
+  );
 
   const buildInitialMessages = (): Message[] => {
     const evolvedChips = loadOrganism()
@@ -588,15 +593,17 @@ const StudioAssistant: React.FC<StudioAssistantProps> = ({
                         >
                           {info.tierLabel}
                         </span>
-                        <a
-                          href={info.keyUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 text-primary font-medium hover:underline"
-                        >
-                          Get {info.shortName} key
-                          <ExternalLink size={10} aria-hidden="true" />
-                        </a>
+                        {info.keyUrl && (
+                          <a
+                            href={info.keyUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 text-primary font-medium hover:underline"
+                          >
+                            Get {info.shortName} key
+                            <ExternalLink size={10} aria-hidden="true" />
+                          </a>
+                        )}
                       </div>
                       <ol className="list-decimal list-inside space-y-0.5 text-muted-foreground">
                         {info.steps.map((step) => (
@@ -606,6 +613,34 @@ const StudioAssistant: React.FC<StudioAssistantProps> = ({
                     </div>
                   );
                 })()}
+                {byokProvider === "custom" && (
+                  <div className="space-y-1.5">
+                    <Input
+                      type="url"
+                      value={customEndpoint}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setCustomEndpoint(val);
+                        setCustomByokEndpoint(val);
+                      }}
+                      placeholder="https://api.example.com/v1/chat/completions"
+                      className="h-8 text-xs font-mono"
+                      aria-label="Custom AI Endpoint URL"
+                    />
+                    <Input
+                      type="text"
+                      value={selectedModel}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setSelectedModel(val);
+                        setSelectedByokModel("custom", val);
+                      }}
+                      placeholder="Model ID (e.g. gpt-4o-mini, llama-3.3-70b-versatile)"
+                      className="h-8 text-xs font-mono"
+                      aria-label="Custom AI Model ID"
+                    />
+                  </div>
+                )}
                 <label className="flex items-start gap-2 text-[10px] text-muted-foreground cursor-pointer select-none">
                   <input
                     type="checkbox"
@@ -630,7 +665,13 @@ const StudioAssistant: React.FC<StudioAssistantProps> = ({
                     type="button"
                     size="sm"
                     className="h-8 px-2.5 text-[11px]"
-                    disabled={verifyingByok || !byokKeyInput.trim() || !byokConfirmed}
+                    disabled={
+                      verifyingByok ||
+                      !byokKeyInput.trim() ||
+                      !byokConfirmed ||
+                      (byokProvider === "custom" &&
+                        !/^https?:\/\/.+/i.test(customEndpoint.trim()))
+                    }
                     onClick={async () => {
                       const raw = byokKeyInput.trim();
                       setVerifyingByok(true);

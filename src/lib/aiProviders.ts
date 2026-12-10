@@ -12,7 +12,8 @@ export type ByokProviderId =
   | "claude"
   | "qwen"
   | "deepseek"
-  | "grok";
+  | "grok"
+  | "custom";
 
 export interface ByokProviderInfo {
   id: ByokProviderId;
@@ -140,10 +141,71 @@ export const BYOK_PROVIDERS: ByokProviderInfo[] = [
       "Copy the key (xai-...) and click Encrypt below.",
     ],
   },
+  {
+    id: "custom",
+    name: "Custom AI Endpoint",
+    shortName: "Custom AI",
+    keyUrl: "",
+    placeholder: "sk-... (API Key)",
+    supportsVision: true,
+    supportsImageEdit: false,
+    defaultModel: "gpt-4o-mini",
+    endpoint: "",
+    tierLabel: "OpenAI-compatible / Custom",
+    isFreeTier: true,
+    steps: [
+      "Enter your OpenAI-compatible chat/completions endpoint URL first.",
+      "Enter or browse the model ID supported by your endpoint.",
+      "Paste your API key and click Encrypt below.",
+    ],
+  },
 ];
 
 const ACTIVE_BYOK_PROVIDER_KEY = "imageprox_active_byok_provider";
 const BYOK_MODEL_PREFIX = "imageprox_byok_model_";
+const CUSTOM_ENDPOINT_KEY = "imageprox_byok_custom_endpoint";
+
+export function getCustomByokEndpoint(): string {
+  try {
+    return localStorage.getItem(CUSTOM_ENDPOINT_KEY)?.trim() || "";
+  } catch {
+    return "";
+  }
+}
+
+export function setCustomByokEndpoint(url: string): void {
+  try {
+    const clean = url.trim();
+    if (clean) localStorage.setItem(CUSTOM_ENDPOINT_KEY, clean);
+    else localStorage.removeItem(CUSTOM_ENDPOINT_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+function resolveByokEndpoint(id: ByokProviderId): string {
+  if (id === "custom") return getCustomByokEndpoint();
+  return getByokProviderInfo(id).endpoint;
+}
+
+function deriveModelsUrl(endpoint: string): string {
+  const clean = endpoint.trim();
+  if (!clean) return "";
+  try {
+    const u = new URL(clean);
+    if (/\/chat\/completions\/?$/i.test(u.pathname)) {
+      u.pathname = u.pathname.replace(/\/chat\/completions\/?$/i, "/models");
+      return u.toString();
+    }
+    if (/\/responses\/?$/i.test(u.pathname)) {
+      u.pathname = u.pathname.replace(/\/responses\/?$/i, "/models");
+      return u.toString();
+    }
+    return `${u.origin}/v1/models`;
+  } catch {
+    return "";
+  }
+}
 
 export interface AvailableModelInfo {
   id: string;
@@ -202,6 +264,13 @@ const CURATED_MODELS: Record<ByokProviderId, AvailableModelInfo[]> = {
   grok: [
     { id: "grok-3-mini", displayName: "Grok 3 Mini", description: "Fast & economical" },
     { id: "grok-3", displayName: "Grok 3", description: "Full flagship model" },
+  ],
+  custom: [
+    {
+      id: "gpt-4o-mini",
+      displayName: "Default / Custom Model",
+      description: "Enter any model ID supported by your endpoint",
+    },
   ],
 };
 
@@ -299,13 +368,19 @@ export async function fetchAvailableModels(
     }
 
     const modelsUrl =
-      id === "openai"
+      id === "custom"
+        ? deriveModelsUrl(getCustomByokEndpoint())
+        : id === "openai"
         ? "https://api.openai.com/v1/models"
         : id === "deepseek"
         ? "https://api.deepseek.com/models"
         : id === "grok"
         ? "https://api.x.ai/v1/models"
         : "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/models";
+
+    if (!modelsUrl) {
+      return { models: fallback, live: false };
+    }
 
     const res = await fetch(modelsUrl, {
       headers: { Authorization: `Bearer ${key}` },
@@ -387,6 +462,9 @@ export function removeEncryptedByokKey(id: ByokProviderId): void {
   vaultDeleteSecret(`byok_${id}`);
   try {
     localStorage.removeItem(`${BYOK_MODEL_PREFIX}${id}`);
+    if (id === "custom") {
+      localStorage.removeItem(CUSTOM_ENDPOINT_KEY);
+    }
   } catch {
     // ignore
   }
@@ -411,6 +489,13 @@ export async function testByokConnection(
 
   const info = getByokProviderInfo(id);
   const selectedModel = getSelectedByokModel(id);
+  const endpoint = resolveByokEndpoint(id);
+  if (id === "custom" && !/^https?:\/\/.+/i.test(endpoint)) {
+    return {
+      ok: false,
+      message: "Enter a valid http(s) endpoint URL before testing.",
+    };
+  }
   try {
     if (id === "gemini") {
       const res = await fetch(
@@ -462,7 +547,7 @@ export async function testByokConnection(
       return { ok: false, message: `Claude returned HTTP ${res.status}` };
     }
 
-    const res = await fetch(info.endpoint, {
+    const res = await fetch(endpoint, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -540,6 +625,30 @@ export async function verifyByokKey(
         },
       });
       return res.ok;
+    }
+    if (id === "custom") {
+      const endpoint = getCustomByokEndpoint();
+      if (!/^https?:\/\/.+/i.test(endpoint)) return false;
+      const modelsUrl = deriveModelsUrl(endpoint);
+      if (modelsUrl) {
+        const modelsRes = await fetch(modelsUrl, {
+          headers: { Authorization: `Bearer ${key}` },
+        }).catch(() => null);
+        if (modelsRes?.ok) return true;
+      }
+      const chatRes = await fetch(endpoint, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${key}`,
+        },
+        body: JSON.stringify({
+          model: getSelectedByokModel("custom"),
+          max_tokens: 8,
+          messages: [{ role: "user", content: "Reply with OK" }],
+        }),
+      });
+      return chatRes.ok;
     }
   } catch {
     return false;
@@ -737,7 +846,9 @@ Rules:
           ]
         : plannerPrompt;
 
-    const res = await fetch(info.endpoint, {
+    const endpoint = resolveByokEndpoint(providerId);
+    if (!endpoint) return null;
+    const res = await fetch(endpoint, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -969,7 +1080,9 @@ export async function synthesizeSkillLabelWithAi(
       );
     }
 
-    const res = await fetch(info.endpoint, {
+    const endpoint = resolveByokEndpoint(providerId);
+    if (!endpoint) return null;
+    const res = await fetch(endpoint, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
