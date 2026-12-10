@@ -59,7 +59,7 @@ const StudioAssistant: React.FC<StudioAssistantProps> = ({
   onOpenCamera,
   onOpenUpload,
 }) => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [messages, setMessages] = useState<Message[]>(() => [
@@ -68,10 +68,10 @@ const StudioAssistant: React.FC<StudioAssistantProps> = ({
       role: "bot",
       text: t("bot.welcome"),
       quickReplies: [
-        "Make this selfie a good, well-cropped profile picture",
-        "Restore & sharpen this photo",
-        "Optimize for Web (WebP)",
-        "Scan document & export PDF",
+        t("bot.chipProfile"),
+        t("bot.chipRestore"),
+        t("bot.chipWeb"),
+        t("bot.chipScanPdf"),
       ],
     },
   ]);
@@ -103,6 +103,7 @@ const StudioAssistant: React.FC<StudioAssistantProps> = ({
       const plan = await planStudioTask(trimmed, {
         imageCount: files.length,
         convertedCount: convertedImages.length,
+        language: i18n.resolvedLanguage || i18n.language || "en",
       });
 
       if (plan.needsFiles) {

@@ -43,6 +43,27 @@ const ADDITIONS = {
     es: "Aplicación instalada.",
     "zh-CN": "应用已安装。",
   },
+  "bot.chipProfile": {
+    en: "Make this selfie a well-cropped profile picture",
+    fr: "Faire de ce selfie une belle photo de profil recadrée",
+    de: "Dieses Selfie als gut zugeschnittenes Profilbild",
+    es: "Haz de este selfie una foto de perfil bien recortada",
+    "zh-CN": "将此自拍裁剪成精致的头像",
+  },
+  "bot.chipRestore": {
+    en: "Restore & sharpen this photo",
+    fr: "Restaurer et améliorer la netteté",
+    de: "Foto wiederherstellen & schärfen",
+    es: "Restaurar y enfocar esta foto",
+    "zh-CN": "修复并锐化此照片",
+  },
+  "bot.chipScanPdf": {
+    en: "Scan document & export PDF",
+    fr: "Numériser le document et exporter en PDF",
+    de: "Dokument scannen & als PDF exportieren",
+    es: "Escanear documento y exportar PDF",
+    "zh-CN": "扫描文档并导出 PDF",
+  },
   "fileUpload.browseGallery": {
     en: "Choose Files / Gallery",
     fr: "Choisir fichiers / Galerie",

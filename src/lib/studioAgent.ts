@@ -2,6 +2,7 @@ import { detectSubjectFocalPoint } from "@/lib/smartCrop";
 import { restoreImageFile, type RestoreOptions } from "@/lib/restore";
 import { processDocumentScan } from "@/lib/docScanner";
 import { isOnDeviceAiSupported } from "@/lib/aiNaming";
+import { translateText } from "@/lib/translator";
 import type { ProcessingOptions } from "@/types";
 
 export type CropAspectPreset = "square" | "portrait" | "landscape" | "story";
@@ -222,9 +223,9 @@ function deterministicPlan(
     };
   }
 
-  // 1. Selfie / Profile picture / Avatar / Headshot
+  // 1. Selfie / Profile picture / Avatar / Headshot (multi-language offline + online)
   if (
-    /\b(selfie|profile|avatar|pfp|headshot|linkedin|whatsapp|portrait\s*dp|profil)\b/.test(
+    /(selfie|profile|avatar|pfp|headshot|linkedin|whatsapp|portrait\s*dp|profil|profilbild|foto\s*de\s*perfil|photo\s*de\s*profil|头像|自拍)/i.test(
       q
     )
   ) {
@@ -245,7 +246,7 @@ function deterministicPlan(
   }
 
   // 2. Document scan + optional PDF
-  if (/\b(scan|document|receipt|contract|invoice|page|pdf)\b/.test(q)) {
+  if (/(scan|document|receipt|contract|invoice|page|pdf|numéris|scannen|escanear|扫描|文档)/i.test(q)) {
     const wantsPdf = /\b(pdf)\b/.test(q);
     return {
       reply: wantsPdf
@@ -263,7 +264,7 @@ function deterministicPlan(
 
   // 3. Restore / Fix damaged, blurry, noisy, dark photo
   if (
-    /\b(restore|repair|fix|blur|blurry|noise|noisy|grain|dark|brighten|sharpen|enhance|clean|damaged|old|upscale)\b/.test(
+    /(restore|repair|fix|blur|blurry|noise|noisy|grain|dark|brighten|sharpen|enhance|clean|damaged|old|upscale|restaur|améliorer|flou|réparer|net|schärf|verbesser|wiederherstell|mejorar|enfocar|修复|清晰|增强)/i.test(
       q
     )
   ) {
@@ -397,27 +398,64 @@ interface LanguageModelGlobal {
   }>;
 }
 
+async function localizePlan(
+  plan: StudioAgentPlan,
+  language: string
+): Promise<StudioAgentPlan> {
+  const norm = language.trim().toLowerCase();
+  if (!norm || norm === "en" || norm.startsWith("en-")) {
+    return plan;
+  }
+
+  const [reply, quickReplies] = await Promise.all([
+    translateText(plan.reply, "en", language),
+    plan.quickReplies
+      ? Promise.all(
+          plan.quickReplies.map((chip) => translateText(chip, "en", language))
+        )
+      : Promise.resolve(undefined),
+  ]);
+
+  return {
+    ...plan,
+    reply,
+    quickReplies,
+  };
+}
+
 /**
- * Plans an autonomous studio workflow from natural language.
- * Uses Chrome's on-device LanguageModel when available and falls back to local NLU.
+ * Plans an autonomous studio workflow from natural language in any supported language.
+ * Translates non-English prompts to English before NLU/on-device LLM planning,
+ * then translates the response back into the user's selected language.
  */
 export async function planStudioTask(
   prompt: string,
-  context: { imageCount: number; convertedCount: number }
+  context: { imageCount: number; convertedCount: number; language?: string }
 ): Promise<StudioAgentPlan> {
-  const fallback = deterministicPlan(prompt, context.imageCount, context.convertedCount);
+  const userLang = context.language || "en";
+  const englishPrompt = await translateText(prompt, "auto", "en");
+
+  const fallback = deterministicPlan(
+    englishPrompt,
+    context.imageCount,
+    context.convertedCount
+  );
 
   // If deterministic NLU already matched a concrete execution or needsFiles, run fast without LLM latency.
   // Only invoke Chrome's on-device LanguageModel for ambiguous/complex natural prompts when files exist.
-  if (!fallback.needsClarification || !isOnDeviceAiSupported() || context.imageCount === 0) {
-    return fallback;
+  if (
+    !fallback.needsClarification ||
+    !isOnDeviceAiSupported() ||
+    context.imageCount === 0
+  ) {
+    return localizePlan(fallback, userLang);
   }
 
   try {
     const lm = (globalThis as { LanguageModel?: LanguageModelGlobal }).LanguageModel;
     const avail = lm?.availability ? await lm.availability() : "unavailable";
     if (avail !== "available" || !lm?.create) {
-      return fallback;
+      return localizePlan(fallback, userLang);
     }
 
     const session = await lm.create({
@@ -427,10 +465,10 @@ export async function planStudioTask(
 
     try {
       const raw = await session.prompt(
-        `Images loaded: ${context.imageCount}. User request: "${prompt}"`
+        `Images loaded: ${context.imageCount}. User request: "${englishPrompt}"`
       );
       const match = raw.match(/\{[\s\S]*\}/);
-      if (!match) return fallback;
+      if (!match) return localizePlan(fallback, userLang);
       const parsed = JSON.parse(match[0]) as {
         reply?: string;
         smartCrop?: CropAspectPreset | null;
@@ -454,7 +492,7 @@ export async function planStudioTask(
       }
       if (typeof parsed.keepExif === "boolean") optionsPatch.keepExif = parsed.keepExif;
 
-      return {
+      const llmPlan: StudioAgentPlan = {
         reply: parsed.reply || fallback.reply,
         smartCrop: parsed.smartCrop ?? undefined,
         enhance: parsed.enhance ?? undefined,
@@ -465,10 +503,11 @@ export async function planStudioTask(
         needsClarification: parsed.needsClarification,
         quickReplies: parsed.quickReplies,
       };
+      return localizePlan(llmPlan, userLang);
     } finally {
       session.destroy?.();
     }
   } catch {
-    return fallback;
+    return localizePlan(fallback, userLang);
   }
 }

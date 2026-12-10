@@ -356,7 +356,10 @@
     "appliedSize": "Updated target max file size.",
     "runningProcess": "Starting batch processing for {{count}} image(s)...",
     "runningDownload": "Preparing ZIP download for {{converted}} image(s)...",
-    "help": "Try commands like \"WebP under 300KB\", \"AVIF\", \"strip GPS\", \"process\", or \"download\"."
+    "help": "Try commands like \"WebP under 300KB\", \"AVIF\", \"strip GPS\", \"process\", or \"download\".",
+    "chipProfile": "Make this selfie a well-cropped profile picture",
+    "chipRestore": "Restore & sharpen this photo",
+    "chipScanPdf": "Scan document & export PDF"
   },
   "restore": {
     "tab": "Restore",

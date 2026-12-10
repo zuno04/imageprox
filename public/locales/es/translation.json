@@ -357,7 +357,10 @@
     "appliedSize": "Tamaño máximo objetivo actualizado.",
     "runningProcess": "Iniciando procesamiento de {{count}} imagen(es)...",
     "runningDownload": "Preparando descarga ZIP de {{converted}} imagen(es)...",
-    "help": "Prueba \"WebP bajo 300KB\", \"AVIF\", \"quitar GPS\", \"procesar\" o \"descargar\"."
+    "help": "Prueba \"WebP bajo 300KB\", \"AVIF\", \"quitar GPS\", \"procesar\" o \"descargar\".",
+    "chipProfile": "Haz de este selfie una foto de perfil bien recortada",
+    "chipRestore": "Restaurar y enfocar esta foto",
+    "chipScanPdf": "Escanear documento y exportar PDF"
   },
   "restore": {
     "tab": "Restaurar",

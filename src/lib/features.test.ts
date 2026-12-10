@@ -110,4 +110,21 @@ describe("studioAgent", () => {
     });
     expect(plan.needsFiles).toBe(true);
   });
+
+  it("understands non-English commands (fr/es/de/zh-CN) even offline", async () => {
+    const frPlan = await planStudioTask(
+      "Fais de ce selfie une belle photo de profil",
+      { imageCount: 1, convertedCount: 0, language: "fr" }
+    );
+    expect(frPlan.smartCrop).toBe("square");
+    expect(frPlan.runProcess).toBe(true);
+
+    const zhPlan = await planStudioTask("扫描文档并导出 PDF", {
+      imageCount: 1,
+      convertedCount: 0,
+      language: "zh-CN",
+    });
+    expect(zhPlan.scanDoc).toBe(true);
+    expect(zhPlan.exportAction).toBe("pdf");
+  });
 });

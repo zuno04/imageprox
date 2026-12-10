@@ -357,7 +357,10 @@
     "appliedSize": "Taille cible maximale mise à jour.",
     "runningProcess": "Lancement du traitement pour {{count}} image(s)...",
     "runningDownload": "Préparation du ZIP pour {{converted}} image(s)...",
-    "help": "Essayez « WebP sous 300KB », « AVIF », « supprimer GPS », « traiter » ou « télécharger »."
+    "help": "Essayez « WebP sous 300KB », « AVIF », « supprimer GPS », « traiter » ou « télécharger ».",
+    "chipProfile": "Faire de ce selfie une belle photo de profil recadrée",
+    "chipRestore": "Restaurer et améliorer la netteté",
+    "chipScanPdf": "Numériser le document et exporter en PDF"
   },
   "restore": {
     "tab": "Restaurer",

@@ -357,7 +357,10 @@
     "appliedSize": "已更新目标最大文件体积。",
     "runningProcess": "正在开始处理 {{count}} 张图片...",
     "runningDownload": "正在准备下载 {{converted}} 张图片的 ZIP...",
-    "help": "请尝试“WebP 小于 300KB”、“AVIF”、“清除 GPS”、“处理”或“下载”。"
+    "help": "请尝试“WebP 小于 300KB”、“AVIF”、“清除 GPS”、“处理”或“下载”。",
+    "chipProfile": "将此自拍裁剪成精致的头像",
+    "chipRestore": "修复并锐化此照片",
+    "chipScanPdf": "扫描文档并导出 PDF"
   },
   "restore": {
     "tab": "修复",

@@ -357,7 +357,10 @@
     "appliedSize": "Maximale Zielgröße aktualisiert.",
     "runningProcess": "Starte Verarbeitung für {{count}} Bild(er)...",
     "runningDownload": "Bereite ZIP-Download für {{converted}} Bild(er) vor...",
-    "help": "Versuche „WebP unter 300KB“, „AVIF“, „GPS entfernen“, „verarbeiten“ oder „download“."
+    "help": "Versuche „WebP unter 300KB“, „AVIF“, „GPS entfernen“, „verarbeiten“ oder „download“.",
+    "chipProfile": "Dieses Selfie als gut zugeschnittenes Profilbild",
+    "chipRestore": "Foto wiederherstellen & schärfen",
+    "chipScanPdf": "Dokument scannen & als PDF exportieren"
   },
   "restore": {
     "tab": "Wiederherstellen",
