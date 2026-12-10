@@ -23,6 +23,7 @@ import {
   enhanceFiles,
   scanDocumentFiles,
   runGoogleGeminiImageEdit,
+  runGeminiByokImageEdit,
   runOpenAiByokImageEdit,
 } from "@/lib/studioAgent";
 import {
@@ -107,12 +108,13 @@ const StudioAssistant: React.FC<StudioAssistantProps> = ({
   const [connectingGemini, setConnectingGemini] = useState(false);
   const [byokOpen, setByokOpen] = useState(false);
   const [byokProvider, setByokProvider] = useState<ByokProviderId>(
-    () => getActiveByokProviderId() ?? "openai"
+    () => getActiveByokProviderId() ?? "gemini"
   );
   const [activeByok, setActiveByok] = useState<ByokProviderId | null>(() =>
     getActiveByokProviderId()
   );
   const [byokKeyInput, setByokKeyInput] = useState("");
+  const [byokConfirmed, setByokConfirmed] = useState(false);
   const [verifyingByok, setVerifyingByok] = useState(false);
   const hasGoogleClientId = Boolean(getGoogleClientId());
 
@@ -262,6 +264,23 @@ const StudioAssistant: React.FC<StudioAssistantProps> = ({
         if (plan.nanoBananaPrompt && isGoogleGeminiConnected()) {
           try {
             workingFiles = await runGoogleGeminiImageEdit(
+              workingFiles,
+              plan.nanoBananaPrompt
+            );
+            edited = true;
+          } catch {
+            workingFiles = await enhanceFiles(
+              workingFiles,
+              plan.enhance ?? { autoColor: true, deblur: true, denoise: true }
+            );
+            edited = true;
+          }
+        } else if (
+          plan.nanoBananaPrompt &&
+          getActiveByokProviderId() === "gemini"
+        ) {
+          try {
+            workingFiles = await runGeminiByokImageEdit(
               workingFiles,
               plan.nanoBananaPrompt
             );
@@ -499,7 +518,7 @@ const StudioAssistant: React.FC<StudioAssistantProps> = ({
             {byokOpen && (
               <div className="space-y-2 pt-1">
                 <p className="text-[10px] text-muted-foreground leading-snug">
-                  Encrypted locally with Web Crypto AES-256-GCM (non-extractable key). No server; you bear sole responsibility for your API key &amp; usage.
+                  <strong>100% Serverless &amp; Client-Only:</strong> ImageProx has no backend and never sees your secrets. Your key is encrypted locally with Web Crypto AES-256-GCM. We encourage generating and using a <strong>free-tier key</strong> (e.g. Gemini or Qwen).
                 </p>
                 <div className="flex flex-wrap gap-1">
                   {BYOK_PROVIDERS.map((p) => (
@@ -525,6 +544,49 @@ const StudioAssistant: React.FC<StudioAssistantProps> = ({
                     </button>
                   ))}
                 </div>
+                {(() => {
+                  const info = getByokProviderInfo(byokProvider);
+                  return (
+                    <div className="p-2 rounded-lg border bg-background/80 space-y-1 text-[10px]">
+                      <div className="flex items-center justify-between gap-2">
+                        <span
+                          className={`px-1.5 py-0.5 rounded font-semibold ${
+                            info.isFreeTier
+                              ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+                              : "bg-amber-500/15 text-amber-600 dark:text-amber-400"
+                          }`}
+                        >
+                          {info.tierLabel}
+                        </span>
+                        <a
+                          href={info.keyUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 text-primary font-medium hover:underline"
+                        >
+                          Get {info.shortName} key
+                          <ExternalLink size={10} aria-hidden="true" />
+                        </a>
+                      </div>
+                      <ol className="list-decimal list-inside space-y-0.5 text-muted-foreground">
+                        {info.steps.map((step) => (
+                          <li key={step}>{step}</li>
+                        ))}
+                      </ol>
+                    </div>
+                  );
+                })()}
+                <label className="flex items-start gap-2 text-[10px] text-muted-foreground cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={byokConfirmed}
+                    onChange={(e) => setByokConfirmed(e.target.checked)}
+                    className="mt-0.5 rounded border-border"
+                  />
+                  <span>
+                    I confirm providing my own API key to be encrypted locally in this browser, and I bear sole responsibility for its usage.
+                  </span>
+                </label>
                 <div className="flex gap-1.5">
                   <Input
                     type="password"
@@ -538,7 +600,7 @@ const StudioAssistant: React.FC<StudioAssistantProps> = ({
                     type="button"
                     size="sm"
                     className="h-8 px-2.5 text-[11px]"
-                    disabled={verifyingByok || !byokKeyInput.trim()}
+                    disabled={verifyingByok || !byokKeyInput.trim() || !byokConfirmed}
                     onClick={async () => {
                       const raw = byokKeyInput.trim();
                       setVerifyingByok(true);

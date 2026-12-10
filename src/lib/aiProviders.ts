@@ -6,7 +6,13 @@ import {
   vaultSetSecret,
 } from "@/lib/secureVault";
 
-export type ByokProviderId = "openai" | "claude" | "qwen" | "deepseek" | "grok";
+export type ByokProviderId =
+  | "gemini"
+  | "openai"
+  | "claude"
+  | "qwen"
+  | "deepseek"
+  | "grok";
 
 export interface ByokProviderInfo {
   id: ByokProviderId;
@@ -18,9 +24,31 @@ export interface ByokProviderInfo {
   supportsImageEdit: boolean;
   defaultModel: string;
   endpoint: string;
+  tierLabel: string;
+  isFreeTier: boolean;
+  steps: [string, string, string];
 }
 
 export const BYOK_PROVIDERS: ByokProviderInfo[] = [
+  {
+    id: "gemini",
+    name: "Google Gemini + Nano Banana",
+    shortName: "Gemini",
+    keyUrl: "https://aistudio.google.com/apikey",
+    placeholder: "AIza...",
+    supportsVision: true,
+    supportsImageEdit: true,
+    defaultModel: "gemini-2.5-flash",
+    endpoint:
+      "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
+    tierLabel: "Free tier available",
+    isFreeTier: true,
+    steps: [
+      "Open Google AI Studio and sign in with Google.",
+      "Click 'Create API key' (free tier included).",
+      "Copy the key (AIza...) and click Encrypt below.",
+    ],
+  },
   {
     id: "openai",
     name: "OpenAI ChatGPT",
@@ -31,6 +59,13 @@ export const BYOK_PROVIDERS: ByokProviderInfo[] = [
     supportsImageEdit: true,
     defaultModel: "gpt-4o-mini",
     endpoint: "https://api.openai.com/v1/chat/completions",
+    tierLabel: "Paid API credits",
+    isFreeTier: false,
+    steps: [
+      "Open OpenAI Platform API Keys (billing required).",
+      "Click '+ Create new secret key'.",
+      "Copy the key (sk-...) and click Encrypt below.",
+    ],
   },
   {
     id: "claude",
@@ -42,6 +77,13 @@ export const BYOK_PROVIDERS: ByokProviderInfo[] = [
     supportsImageEdit: false,
     defaultModel: "claude-3-5-haiku-latest",
     endpoint: "https://api.anthropic.com/v1/messages",
+    tierLabel: "Paid API credits",
+    isFreeTier: false,
+    steps: [
+      "Open Anthropic Console → API Keys.",
+      "Click 'Create Key' (requires API credits).",
+      "Copy the key (sk-ant-...) and click Encrypt below.",
+    ],
   },
   {
     id: "qwen",
@@ -54,6 +96,13 @@ export const BYOK_PROVIDERS: ByokProviderInfo[] = [
     defaultModel: "qwen-vl-plus",
     endpoint:
       "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions",
+    tierLabel: "Free starter quota",
+    isFreeTier: true,
+    steps: [
+      "Open Alibaba Cloud Model Studio (DashScope).",
+      "Create a new API-KEY (free starter tokens).",
+      "Copy the key (sk-...) and click Encrypt below.",
+    ],
   },
   {
     id: "deepseek",
@@ -65,6 +114,13 @@ export const BYOK_PROVIDERS: ByokProviderInfo[] = [
     supportsImageEdit: false,
     defaultModel: "deepseek-chat",
     endpoint: "https://api.deepseek.com/chat/completions",
+    tierLabel: "Low-cost pay-as-you-go",
+    isFreeTier: false,
+    steps: [
+      "Open DeepSeek Platform → API keys.",
+      "Click 'Create new API key' (top up $1+).",
+      "Copy the key (sk-...) and click Encrypt below.",
+    ],
   },
   {
     id: "grok",
@@ -76,6 +132,13 @@ export const BYOK_PROVIDERS: ByokProviderInfo[] = [
     supportsImageEdit: false,
     defaultModel: "grok-2-vision-1212",
     endpoint: "https://api.x.ai/v1/chat/completions",
+    tierLabel: "Paid / starter credits",
+    isFreeTier: false,
+    steps: [
+      "Open xAI Console and sign in.",
+      "Go to API Keys and click 'Create API key'.",
+      "Copy the key (xai-...) and click Encrypt below.",
+    ],
   },
 ];
 
@@ -137,6 +200,14 @@ export async function verifyByokKey(
   if (key.length < 8) return false;
 
   try {
+    if (id === "gemini") {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash?key=${encodeURIComponent(
+          key
+        )}`
+      );
+      return res.ok;
+    }
     if (id === "openai") {
       const res = await fetch("https://api.openai.com/v1/models", {
         headers: { Authorization: `Bearer ${key}` },
@@ -268,6 +339,36 @@ Return ONLY valid JSON:
 {"reply":"string","nanoBananaPrompt":"string|null","smartCrop":"square"|"portrait"|"landscape"|"story"|null,"enhance":{"autoColor":boolean,"deblur":boolean,"denoise":boolean}|null,"scanDoc":boolean,"optionsPatch":{"outputFormat":"image/webp"|"image/jpeg"|"image/png"|"image/avif"|null,"maxSizeMB":number|null,"maxWidthOrHeight":number|null,"keepExif":boolean|null},"runProcess":boolean,"exportAction":"pdf"|"pptx"|"download"|"none","needsClarification":boolean,"quickReplies":string[]}`;
 
   try {
+    if (providerId === "gemini") {
+      const parts: Array<Record<string, unknown>> = [{ text: plannerPrompt }];
+      if (context.firstFile) {
+        const dataUrl = await fileToDataUrl(context.firstFile, 768);
+        const [meta, b64 = ""] = dataUrl.split(",");
+        const mime = /data:([^;]+);/.exec(meta)?.[1] || "image/jpeg";
+        parts.push({ inlineData: { mimeType: mime, data: b64 } });
+      }
+      const res = await fetch(
+        `${info.endpoint}?key=${encodeURIComponent(key)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [{ role: "user", parts }],
+            generationConfig: {
+              responseMimeType: "application/json",
+              temperature: 0.2,
+            },
+          }),
+        }
+      );
+      if (!res.ok) return null;
+      const json = (await res.json()) as {
+        candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+      };
+      const text = json.candidates?.[0]?.content?.parts?.[0]?.text;
+      return text ? parsePlanJson(text, info.shortName) : null;
+    }
+
     if (providerId === "claude") {
       const content: Array<Record<string, unknown>> = [];
       if (context.firstFile) {
@@ -335,6 +436,64 @@ Return ONLY valid JSON:
   } catch {
     return null;
   }
+}
+
+export async function editImageWithGeminiByok(
+  file: File,
+  instruction: string
+): Promise<File> {
+  const key = await vaultGetSecret("byok_gemini");
+  if (!key) throw new Error("Gemini key not configured");
+
+  const dataUrl = await fileToDataUrl(file, 1536);
+  const [meta, b64 = ""] = dataUrl.split(",");
+  const mime = /data:([^;]+);/.exec(meta)?.[1] || "image/jpeg";
+
+  const res = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateContent?key=${encodeURIComponent(
+      key
+    )}`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        contents: [
+          {
+            role: "user",
+            parts: [
+              { text: instruction },
+              { inlineData: { mimeType: mime, data: b64 } },
+            ],
+          },
+        ],
+        generationConfig: { responseModalities: ["IMAGE", "TEXT"] },
+      }),
+    }
+  );
+  if (!res.ok) throw new Error(`Gemini image edit failed (${res.status})`);
+  const json = (await res.json()) as {
+    candidates?: Array<{
+      content?: {
+        parts?: Array<{ inlineData?: { data?: string; mimeType?: string } }>;
+      };
+    }>;
+  };
+  const imagePart = json.candidates?.[0]?.content?.parts?.find(
+    (p) => p.inlineData?.data
+  );
+  if (!imagePart?.inlineData?.data) {
+    throw new Error("Nano Banana did not return an edited image");
+  }
+  const outMime = imagePart.inlineData.mimeType || "image/png";
+  const binary = atob(imagePart.inlineData.data);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  const base = file.name.replace(/\.[^/.]+$/, "");
+  const ext = outMime.includes("jpeg") ? "jpg" : outMime.includes("webp") ? "webp" : "png";
+  return new File([bytes], `${base}-nanobanana.${ext}`, {
+    type: outMime,
+    lastModified: Date.now(),
+  });
 }
 
 export async function editImageWithOpenAiByok(

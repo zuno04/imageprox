@@ -10,6 +10,7 @@ import {
   planWithGoogleGemini,
 } from "@/lib/googleGeminiOAuth";
 import {
+  editImageWithGeminiByok,
   editImageWithOpenAiByok,
   getActiveByokProviderId,
   planWithActiveByokProvider,
@@ -149,6 +150,15 @@ export async function runGoogleGeminiImageEdit(
 ): Promise<File[]> {
   return Promise.all(
     files.map((file) => editImageWithGoogleGemini(file, instruction))
+  );
+}
+
+export async function runGeminiByokImageEdit(
+  files: File[],
+  instruction: string
+): Promise<File[]> {
+  return Promise.all(
+    files.map((file) => editImageWithGeminiByok(file, instruction))
   );
 }
 
@@ -488,7 +498,9 @@ export async function planStudioTask(
     return {
       ...localized,
       nanoBananaPrompt:
-        geminiConnected || byokProvider === "openai"
+        geminiConnected ||
+        byokProvider === "gemini" ||
+        byokProvider === "openai"
           ? slash.combinedUniversalPrompt
           : undefined,
       universalPrompt: slash.combinedUniversalPrompt,
