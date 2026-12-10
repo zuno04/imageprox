@@ -70,15 +70,8 @@ export const AI_SLASH_COMMANDS: AiSlashCommand[] = [
     universalPrompt:
       "[STUDIO QUALITY]: Transform into a professional editorial studio photograph, shot on 85mm f/1.4 lens with shallow depth of field, soft 3-point key + subtle rim lighting, true-to-life skin texture and micro-detail, zero plastic smoothing.",
     localPlan: {
-      smartCrop: "portrait",
       enhance: { autoColor: true, deblur: true, denoise: false },
-      optionsPatch: {
-        outputFormat: "image/webp",
-        maxWidthOrHeight: 1600,
-        maxSizeMB: 0.8,
-        keepExif: false,
-      },
-      runProcess: true,
+      runProcess: false,
     },
   },
   {
@@ -89,15 +82,8 @@ export const AI_SLASH_COMMANDS: AiSlashCommand[] = [
     universalPrompt:
       "[STRICT IDENTITY LOCK]: Use the uploaded photo as the permanent facial anchor. Preserve 100% identity—exact bone structure, eye spacing, nose bridge, jawline, skin tone, and expression. Strictly NO beautification, reshaping, or identity drift.",
     localPlan: {
-      smartCrop: "square",
       enhance: { autoColor: true, deblur: false, denoise: false },
-      optionsPatch: {
-        outputFormat: "image/webp",
-        maxWidthOrHeight: 1024,
-        maxSizeMB: 0.5,
-        keepExif: false,
-      },
-      runProcess: true,
+      runProcess: false,
     },
   },
   {
@@ -168,12 +154,11 @@ export const AI_SLASH_COMMANDS: AiSlashCommand[] = [
     universalPrompt:
       "[BACKGROUND REMOVAL]: Isolate the primary subject cleanly with crisp hair/edge detail and place on a clean neutral studio backdrop (or transparent background). Keep the subject's identity, pose, and lighting unchanged.",
     localPlan: {
-      smartCrop: "square",
       optionsPatch: {
         outputFormat: "image/png",
         keepExif: false,
       },
-      runProcess: true,
+      runProcess: false,
     },
   },
   {
@@ -198,12 +183,7 @@ export const AI_SLASH_COMMANDS: AiSlashCommand[] = [
     localPlan: {
       smartCrop: "landscape",
       enhance: { autoColor: true, deblur: true, denoise: false },
-      optionsPatch: {
-        outputFormat: "image/jpeg",
-        maxWidthOrHeight: 1920,
-        maxSizeMB: 1.0,
-      },
-      runProcess: true,
+      runProcess: false,
     },
   },
 ];
@@ -225,7 +205,7 @@ export function parseSlashCommands(
   imageCount: number
 ): ParsedSlashCommands | null {
   const trimmed = input.trim();
-  if (!trimmed.startsWith("/")) return null;
+  if (!trimmed) return null;
 
   const tokens = trimmed.split(/\s+/);
   const matched: AiSlashCommand[] = [];
@@ -247,11 +227,23 @@ export function parseSlashCommands(
     restTokens.push(tok);
   }
 
+  // Also match pasted universal prompt headers (e.g. "[STRICT IDENTITY LOCK]: ...")
+  const upperInput = trimmed.toUpperCase();
+  for (const cmd of AI_SLASH_COMMANDS) {
+    const tagMatch = cmd.universalPrompt.match(/^\[([^\]]+)\]/);
+    if (tagMatch && upperInput.includes(`[${tagMatch[1].toUpperCase()}]`)) {
+      if (!matched.includes(cmd)) matched.push(cmd);
+    }
+  }
+
   if (matched.length === 0) return null;
 
-  const extraText = restTokens.join(" ").trim();
+  const extraText = restTokens
+    .join(" ")
+    .replace(/^(use\s+(gemini|chatgpt|claude|qwen|deepseek|grok|meta\s+ai)\s*:\s*)/i, "")
+    .trim();
   const promptBlocks = matched.map((m) => m.universalPrompt);
-  if (extraText) {
+  if (extraText && !matched.some((m) => extraText.includes(m.universalPrompt))) {
     promptBlocks.push(`[USER DETAILS]: ${extraText}`);
   }
   const combinedUniversalPrompt = promptBlocks.join("\n\n");
@@ -285,7 +277,7 @@ export function parseSlashCommands(
       extraText,
       combinedUniversalPrompt,
       mergedPlan: {
-        reply: `Prepared ${names} universal prompt! Upload or capture a photo to execute it locally or open it in your AI account.`,
+        reply: `Prepared ${names} universal prompt! Upload or capture a photo to execute it directly here, or copy the universal prompt below.`,
         needsFiles: true,
       },
     };
@@ -296,7 +288,7 @@ export function parseSlashCommands(
     extraText,
     combinedUniversalPrompt,
     mergedPlan: {
-      reply: `Executed ${names} locally on your image(s). Use the buttons below to copy the universal prompt or continue in Gemini, ChatGPT, Claude, Qwen, DeepSeek, Meta AI, or Grok.`,
+      reply: `Executed ${names} on your image(s). You can also copy the universal prompt below for any AI.`,
       smartCrop,
       enhance: Object.keys(mergedEnhance).length > 0 ? mergedEnhance : undefined,
       scanDoc,

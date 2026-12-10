@@ -176,6 +176,14 @@ describe("aiCommands", () => {
     expect(parsed?.combinedUniversalPrompt).toContain("[STRICT IDENTITY LOCK]");
     expect(parsed?.combinedUniversalPrompt).toContain("[STUDIO QUALITY]");
     expect(parsed?.combinedUniversalPrompt).toContain("charcoal blazer");
-    expect(parsed?.mergedPlan.runProcess).toBe(true);
+    expect(parsed?.mergedPlan.runProcess).toBe(false);
+    expect(parsed?.mergedPlan.smartCrop).toBeUndefined();
+
+    const pasted = parseSlashCommands(
+      "Use Gemini : [STRICT IDENTITY LOCK]: Preserve 100% identity.",
+      1
+    );
+    expect(pasted?.matched.map((m) => m.command)).toEqual(["/identitylock"]);
+    expect(pasted?.mergedPlan.enhance?.autoColor).toBe(true);
   });
 });

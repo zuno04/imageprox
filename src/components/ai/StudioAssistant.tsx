@@ -845,7 +845,10 @@ const StudioAssistant: React.FC<StudioAssistantProps> = ({
             </div>
 
             {m.universalPrompt && (
-              <div className="flex flex-wrap gap-1.5">
+              <div className="max-w-[88%] rounded-lg border bg-background/80 p-2 space-y-1.5">
+                <p className="text-[10px] font-mono text-muted-foreground whitespace-pre-wrap line-clamp-4">
+                  {m.universalPrompt}
+                </p>
                 <Button
                   type="button"
                   size="sm"

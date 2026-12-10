@@ -634,7 +634,7 @@ User request: "${prompt}"
 
 Rules:
 - ALWAYS execute immediately (set needsClarification: false) whenever the user gives any concrete instruction, style, crop, restoration, or identity-lock prompt.
-- If the user wants to restore, repair, fix damaged/scratched/torn/blurry/dark photos, lock identity, studio quality, relight, clean up, or remove background/glare: set "nanoBananaPrompt" to a rich, detailed image-editing/restoration instruction (preserving exact facial identity), set "enhance": {"autoColor":true,"deblur":true,"denoise":true}, and set "runProcess": true.
+- If the user wants to restore, repair, fix damaged/scratched/torn/blurry/dark photos, lock identity, studio quality, relight, clean up, or remove background/glare: set "nanoBananaPrompt" to a rich, detailed image-editing/restoration instruction (preserving exact facial identity), set "enhance": {"autoColor":true,"deblur":true,"denoise":true}, and set "runProcess": false (unless the user explicitly asks to compress, reduce size, resize, or convert format).
 - Return ONLY valid JSON matching:
 {"reply":"string","nanoBananaPrompt":"string|null","smartCrop":"square"|"portrait"|"landscape"|"story"|null,"enhance":{"autoColor":boolean,"deblur":boolean,"denoise":boolean}|null,"scanDoc":boolean,"optionsPatch":{"outputFormat":"image/webp"|"image/jpeg"|"image/png"|"image/avif"|null,"maxSizeMB":number|null,"maxWidthOrHeight":number|null,"keepExif":boolean|null},"runProcess":boolean,"exportAction":"pdf"|"pptx"|"download"|"none","needsClarification":boolean,"quickReplies":string[]}`;
 
