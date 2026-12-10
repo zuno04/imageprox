@@ -28,7 +28,8 @@
     "pasteHint": "or paste from clipboard (Ctrl+V)",
     "dropzoneActive": "Drop files here...",
     "urlImport": "Import from URL",
-    "trySample": "Try Sample Photo"
+    "trySample": "Try Sample Photo",
+    "browseGallery": "Choose Files / Gallery"
   },
   "convertAction": {
     "cardTitle": "Process Images",
@@ -175,7 +176,11 @@
     "title": "Processing History",
     "noHistory": "No processing history yet",
     "clearHistory": "Clear History",
-    "restore": "Restore Settings"
+    "restore": "Restore Settings",
+    "reopen": "Reopen",
+    "reopenedToast": "Session restored from history!",
+    "restoredToast": "Settings restored!",
+    "clearedToast": "All history and saved data erased."
   },
   "rename": {
     "title": "Bulk Rename",
@@ -403,5 +408,11 @@
     "button": "Donate",
     "tooltip": "Support ImageProx via Selar ShowLove",
     "footerLink": "Support / Donate"
+  },
+  "mobile": {
+    "tabUpload": "Upload",
+    "tabOptimize": "Optimize",
+    "tabResults": "Results",
+    "nextOptimize": "Optimize"
   }
 }

@@ -9,7 +9,16 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "next-themes";
-import { Bot, Zap, Download, ShieldCheck, Layers, Sparkles } from "lucide-react";
+import { toast } from "sonner";
+import {
+  Bot,
+  Download,
+  ShieldCheck,
+  Layers,
+  Sparkles,
+  UploadCloud,
+  Sliders,
+} from "lucide-react";
 
 import FileRenderDownload from "./components/FileRenderDownload";
 import FileUpload from "./components/FileUpload";
@@ -25,7 +34,13 @@ import StudioAssistant from "./components/ai/StudioAssistant";
 import StudioHero3D from "./components/studio/StudioHero3D";
 import { Button } from "./components/ui/button";
 import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
-import { saveHistoryEntry, createHistoryEntry } from "./lib/storage";
+import {
+  saveHistoryEntry,
+  createHistoryEntry,
+  saveActiveSession,
+  loadActiveSession,
+  storedRecordsToFiles,
+} from "./lib/storage";
 import { saveToLocalStorage } from "./lib/utils";
 import { registerImageProxWebMcp } from "./lib/webmcp";
 import {
@@ -35,7 +50,12 @@ import {
 } from "./lib/lifetimeStats";
 import { createSampleStudioPhoto } from "./lib/sampleImage";
 import { applyPreset, DEFAULT_OPTIONS } from "./lib/presets";
-import type { ConvertedImage, PresetType, ProcessingOptions } from "./types";
+import type {
+  ConvertedImage,
+  HistoryEntry,
+  PresetType,
+  ProcessingOptions,
+} from "./types";
 
 const ShortcutsDialog = lazy(
   () => import("./components/help/ShortcutsDialog")
@@ -52,17 +72,23 @@ interface LaunchQueueWindow extends Window {
   };
 }
 
+type MobileTab = "upload" | "optimize" | "results";
+
 function App() {
   const { t } = useTranslation();
   const { theme, setTheme } = useTheme();
 
   const [imagesToProcess, setImagesToProcess] = useState<File[]>([]);
   const [convertedImages, setConvertedImages] = useState<ConvertedImage[]>([]);
+  const [sessionHydrated, setSessionHydrated] = useState(false);
+  const [mobileTab, setMobileTab] = useState<MobileTab>("upload");
+
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [renamerOpen, setRenamerOpen] = useState(false);
   const [commandOpen, setCommandOpen] = useState(false);
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [settingsVersion, setSettingsVersion] = useState(0);
+  const [autoProcessTick, setAutoProcessTick] = useState(0);
   const [historyRefreshKey, setHistoryRefreshKey] = useState(0);
   const [lifetimeStats, setLifetimeStats] = useState<LifetimeStats>(() =>
     loadLifetimeStats()
@@ -72,6 +98,39 @@ function App() {
   const processRef = useRef<(() => void) | null>(null);
   const downloadAllRef = useRef<(() => void) | null>(null);
   const toggleViewRef = useRef<(() => void) | null>(null);
+
+  // Restore last active workspace from IndexedDB on mount
+  useEffect(() => {
+    let cancelled = false;
+    loadActiveSession()
+      .then(({ files, converted }) => {
+        if (cancelled) return;
+        if (files.length > 0) {
+          setImagesToProcess(files);
+          setConvertedImages(converted);
+          if (converted.length > 0) setMobileTab("results");
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setSessionHydrated(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Auto-save active workspace to IndexedDB whenever files or converted results change
+  useEffect(() => {
+    if (!sessionHydrated) return;
+    void saveActiveSession(imagesToProcess, convertedImages);
+  }, [imagesToProcess, convertedImages, sessionHydrated]);
+
+  // Execute scheduled AI agent processing after files & options state settle
+  useEffect(() => {
+    if (autoProcessTick > 0 && imagesToProcess.length > 0) {
+      processRef.current?.();
+    }
+  }, [autoProcessTick, imagesToProcess.length]);
 
   // PWA File Handling API
   useEffect(() => {
@@ -190,17 +249,26 @@ function App() {
 
       setLifetimeStats(recordLifetimeSavings(converted.length, sizeSaved));
 
-      const entry = createHistoryEntry(converted.length, options, {
-        filesProcessed: converted.length,
-        totalOriginalSize,
-        totalProcessedSize,
-        compressionRatio: Math.max(0, compressionRatio),
-        sizeSaved,
-      });
+      const entry = createHistoryEntry(
+        converted.length,
+        options,
+        {
+          filesProcessed: converted.length,
+          totalOriginalSize,
+          totalProcessedSize,
+          compressionRatio: Math.max(0, compressionRatio),
+          sizeSaved,
+        },
+        originalFiles,
+        converted
+      );
 
       saveHistoryEntry(entry).then(() => {
         setHistoryRefreshKey((k) => k + 1);
       });
+
+      // On mobile, switch straight to the Results tab so users immediately see their outputs
+      setMobileTab("results");
     },
     []
   );
@@ -229,7 +297,7 @@ function App() {
   }, []);
 
   const handleRestoreSettings = useCallback(
-    (options: Partial<ProcessingOptions>) => {
+    (options: Partial<ProcessingOptions>, silent = false) => {
       if (options.maxSizeMB !== undefined)
         saveToLocalStorage("compressionMaxSizeMB", options.maxSizeMB);
       if (options.maxWidthOrHeight !== undefined)
@@ -249,9 +317,40 @@ function App() {
       if (options.keepExif !== undefined)
         saveToLocalStorage("compressionKeepExif", options.keepExif);
       setSettingsVersion((version) => version + 1);
+      if (!silent) {
+        toast.success(t("history.restoredToast"));
+      }
     },
-    []
+    [t]
   );
+
+  const handleRestoreSession = useCallback(
+    (entry: HistoryEntry) => {
+      handleRestoreSettings(entry.options, true);
+      const restoredFiles = storedRecordsToFiles(entry.originalFiles);
+      const restoredConverted = entry.convertedImages ?? [];
+
+      if (restoredFiles.length > 0) {
+        setImagesToProcess(restoredFiles);
+      }
+      if (restoredConverted.length > 0) {
+        setConvertedImages(restoredConverted);
+        setMobileTab("results");
+      } else if (restoredFiles.length > 0) {
+        setConvertedImages([]);
+        setMobileTab("optimize");
+      }
+      toast.success(t("history.reopenedToast"));
+    },
+    [handleRestoreSettings, t]
+  );
+
+  const handleHistoryCleared = useCallback(() => {
+    setImagesToProcess([]);
+    setConvertedImages([]);
+    setMobileTab("upload");
+    toast.success(t("history.clearedToast"));
+  }, [t]);
 
   const handleLoadSample = useCallback(async () => {
     const sample = await createSampleStudioPhoto();
@@ -418,7 +517,11 @@ function App() {
               </p>
               <div className="flex flex-wrap justify-center gap-2 pt-1 text-xs text-muted-foreground">
                 <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border bg-card">
-                  <ShieldCheck size={13} className="text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                  <ShieldCheck
+                    size={13}
+                    className="text-emerald-600 dark:text-emerald-400"
+                    aria-hidden="true"
+                  />
                   {t("studio.pillPrivacy")}
                 </span>
                 <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border bg-card">
@@ -447,11 +550,13 @@ function App() {
               <ProcessingHistory
                 refreshKey={historyRefreshKey}
                 onRestoreSettings={handleRestoreSettings}
+                onRestoreSession={handleRestoreSession}
+                onCleared={handleHistoryCleared}
               />
             </section>
           </div>
         ) : (
-          /* Mobile-First Pro Split Studio */
+          /* Native Mobile Tabbed Studio (<lg) + Desktop Split Studio (lg+) */
           <div className="space-y-4">
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground">
@@ -462,7 +567,7 @@ function App() {
                 variant="outline"
                 size="sm"
                 onClick={() => setAssistantOpen((prev) => !prev)}
-                className="gap-1.5"
+                className="gap-1.5 min-h-9"
               >
                 <Bot size={15} aria-hidden="true" />
                 {t("bot.title")}
@@ -472,10 +577,24 @@ function App() {
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
               {/* Main Stage: Upload Queue + Converted Results */}
               <div className="lg:col-span-7 space-y-5">
-                <section className="bg-card text-card-foreground p-3 sm:p-5 rounded-xl border shadow-sm space-y-3">
-                  <h2 className="text-base sm:text-lg font-semibold border-b border-border pb-2.5">
-                    1. {t("fileUpload.cardTitle")}
-                  </h2>
+                <section
+                  className={`${
+                    mobileTab === "upload" ? "block" : "hidden lg:block"
+                  } bg-card text-card-foreground p-3 sm:p-5 rounded-xl border shadow-sm space-y-3`}
+                >
+                  <div className="flex items-center justify-between border-b border-border pb-2.5">
+                    <h2 className="text-base sm:text-lg font-semibold">
+                      1. {t("fileUpload.cardTitle")}
+                    </h2>
+                    <Button
+                      type="button"
+                      size="sm"
+                      className="lg:hidden min-h-9 text-xs"
+                      onClick={() => setMobileTab("optimize")}
+                    >
+                      {t("mobile.nextOptimize")} →
+                    </Button>
+                  </div>
                   <FileUpload
                     images={imagesToProcess}
                     setImages={setImagesToProcess}
@@ -486,7 +605,11 @@ function App() {
                   />
                 </section>
 
-                <section className="bg-card text-card-foreground p-3 sm:p-5 rounded-xl border shadow-sm space-y-3">
+                <section
+                  className={`${
+                    mobileTab === "results" ? "block" : "hidden lg:block"
+                  } bg-card text-card-foreground p-3 sm:p-5 rounded-xl border shadow-sm space-y-3`}
+                >
                   <h2 className="text-base sm:text-lg font-semibold border-b border-border pb-2.5">
                     3. {t("downloadResults.cardTitle")}
                   </h2>
@@ -502,7 +625,11 @@ function App() {
               </div>
 
               {/* Right Sticky Inspector: Controls + History */}
-              <div className="lg:col-span-5 lg:sticky lg:top-16 space-y-5">
+              <div
+                className={`${
+                  mobileTab === "optimize" ? "block" : "hidden lg:block"
+                } lg:col-span-5 lg:sticky lg:top-16 space-y-5`}
+              >
                 <section className="bg-card text-card-foreground p-3 sm:p-5 rounded-xl border shadow-md space-y-3">
                   <h2 className="text-base sm:text-lg font-semibold border-b border-border pb-2.5">
                     2. {t("convertAction.cardTitle")}
@@ -520,6 +647,8 @@ function App() {
                   <ProcessingHistory
                     refreshKey={historyRefreshKey}
                     onRestoreSettings={handleRestoreSettings}
+                    onRestoreSession={handleRestoreSession}
+                    onCleared={handleHistoryCleared}
                   />
                 </section>
               </div>
@@ -528,47 +657,73 @@ function App() {
         )}
       </main>
 
-      {/* Mobile Sticky Bottom Action Bar (one-thumb ergonomics) */}
+      {/* Native Mobile Bottom Tab Bar (iOS / Android style, 44px+ touch targets) */}
       {hasImages && (
-        <div className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-background/95 backdrop-blur-md border-t border-border px-3 py-2.5 flex items-center gap-2 shadow-lg">
-          <Button
+        <nav
+          aria-label="Studio navigation"
+          className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-background/95 backdrop-blur-lg border-t border-border px-2 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] grid grid-cols-3 gap-1 shadow-2xl"
+        >
+          <button
             type="button"
-            className="flex-1 min-h-11"
-            onClick={() => processRef.current?.()}
+            onClick={() => setMobileTab("upload")}
+            className={`flex flex-col items-center justify-center min-h-12 rounded-lg text-xs font-medium transition-colors ${
+              mobileTab === "upload"
+                ? "text-primary bg-primary/10"
+                : "text-muted-foreground hover:text-foreground"
+            }`}
           >
-            <Zap size={16} className="mr-1.5" aria-hidden="true" />
-            {t("convertAction.processButton", { count: imagesToProcess.length })}
-          </Button>
-          {convertedImages.length > 0 && (
-            <Button
-              type="button"
-              variant="outline"
-              className="min-h-11"
-              onClick={() => downloadAllRef.current?.()}
-            >
-              <Download size={16} className="mr-1.5" aria-hidden="true" />
-              ZIP
-            </Button>
-          )}
-          <Button
+            <span className="relative">
+              <UploadCloud size={20} aria-hidden="true" />
+              <span className="absolute -top-1.5 -right-3 px-1.5 py-0 text-[10px] font-bold rounded-full bg-primary text-primary-foreground tabular-nums">
+                {imagesToProcess.length}
+              </span>
+            </span>
+            <span className="mt-0.5">{t("mobile.tabUpload")}</span>
+          </button>
+
+          <button
             type="button"
-            variant="secondary"
-            size="icon"
-            className="min-h-11 min-w-11"
-            onClick={() => setAssistantOpen((prev) => !prev)}
-            aria-label={t("bot.title")}
+            onClick={() => setMobileTab("optimize")}
+            className={`flex flex-col items-center justify-center min-h-12 rounded-lg text-xs font-medium transition-colors ${
+              mobileTab === "optimize"
+                ? "text-primary bg-primary/10"
+                : "text-muted-foreground hover:text-foreground"
+            }`}
           >
-            <Bot size={18} aria-hidden="true" />
-          </Button>
-        </div>
+            <Sliders size={20} aria-hidden="true" />
+            <span className="mt-0.5">{t("mobile.tabOptimize")}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setMobileTab("results")}
+            className={`flex flex-col items-center justify-center min-h-12 rounded-lg text-xs font-medium transition-colors ${
+              mobileTab === "results"
+                ? "text-primary bg-primary/10"
+                : "text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            <span className="relative">
+              <Download size={20} aria-hidden="true" />
+              {convertedImages.length > 0 && (
+                <span className="absolute -top-1.5 -right-3 px-1.5 py-0 text-[10px] font-bold rounded-full bg-emerald-600 text-white tabular-nums">
+                  {convertedImages.length}
+                </span>
+              )}
+            </span>
+            <span className="mt-0.5">{t("mobile.tabResults")}</span>
+          </button>
+        </nav>
       )}
 
-      {/* Floating AI Assistant Toggle on Empty State */}
-      {!hasImages && !assistantOpen && (
+      {/* Floating AI Assistant Toggle */}
+      {!assistantOpen && (
         <Button
           type="button"
           onClick={() => setAssistantOpen(true)}
-          className="fixed bottom-4 right-4 z-30 rounded-full shadow-lg min-h-11 px-4 gap-2"
+          className={`fixed right-4 z-30 rounded-full shadow-lg min-h-11 px-4 gap-2 ${
+            hasImages ? "bottom-20 lg:bottom-5" : "bottom-4"
+          }`}
           aria-label={t("bot.title")}
         >
           <Bot size={18} aria-hidden="true" />
@@ -579,11 +734,20 @@ function App() {
       <StudioAssistant
         open={assistantOpen}
         onOpenChange={setAssistantOpen}
-        imageCount={imagesToProcess.length}
-        convertedCount={convertedImages.length}
+        files={imagesToProcess}
+        convertedImages={convertedImages}
+        onReplaceFiles={(nextFiles) => {
+          setImagesToProcess(nextFiles);
+          setConvertedImages([]);
+        }}
         onApplyOptions={handleRestoreSettings}
-        onTriggerProcess={() => processRef.current?.()}
+        onScheduleProcess={() => setAutoProcessTick((n) => n + 1)}
         onTriggerDownload={() => downloadAllRef.current?.()}
+        onOpenUpload={() => {
+          setMobileTab("upload");
+          openFilesRef.current?.();
+        }}
+        onOpenCamera={() => setMobileTab("upload")}
       />
 
       <CommandPalette

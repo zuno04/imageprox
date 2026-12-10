@@ -8,6 +8,8 @@ import {
 } from "./customPresets";
 import { generateSmartNameAndAlt } from "./aiNaming";
 import { matchesShortcut } from "./shortcuts";
+import { detectDocumentBounds } from "./docScanner";
+import { planStudioTask } from "./studioAgent";
 
 describe("customPresets", () => {
   beforeEach(() => {
@@ -66,5 +68,46 @@ describe("shortcuts", () => {
         action: "showShortcuts",
       })
     ).toBe(true);
+  });
+});
+
+describe("docScanner", () => {
+  it("falls back safely when canvas 2d context is unavailable in jsdom", () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 400;
+    canvas.height = 300;
+    const bounds = detectDocumentBounds(canvas);
+    expect(bounds).toEqual({ x: 0, y: 0, w: 400, h: 300 });
+  });
+});
+
+describe("studioAgent", () => {
+  it("plans automatic smart-crop, enhancement, and optimization for a selfie profile picture", async () => {
+    const plan = await planStudioTask(
+      "Make this selfie a good, well cropped profile picture",
+      { imageCount: 1, convertedCount: 0 }
+    );
+    expect(plan.smartCrop).toBe("square");
+    expect(plan.enhance).toEqual({ autoColor: true, deblur: true, denoise: false });
+    expect(plan.optionsPatch?.outputFormat).toBe("image/webp");
+    expect(plan.optionsPatch?.maxWidthOrHeight).toBe(1024);
+    expect(plan.runProcess).toBe(true);
+  });
+
+  it("asks a clarifying question with quick replies for ambiguous prompts", async () => {
+    const plan = await planStudioTask("make this look better", {
+      imageCount: 1,
+      convertedCount: 0,
+    });
+    expect(plan.needsClarification).toBe(true);
+    expect(plan.quickReplies?.length).toBeGreaterThan(0);
+  });
+
+  it("prompts for files when none are loaded", async () => {
+    const plan = await planStudioTask("crop my selfie", {
+      imageCount: 0,
+      convertedCount: 0,
+    });
+    expect(plan.needsFiles).toBe(true);
   });
 });

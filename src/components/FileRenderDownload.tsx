@@ -5,7 +5,6 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
   Download,
-  FileText,
   Eye,
   SplitSquareHorizontal,
   Copy,
@@ -17,6 +16,7 @@ import {
   Code2,
   FileDown,
   Presentation,
+  MoreHorizontal,
 } from "lucide-react";
 import { generateZip } from "@/lib/jzip";
 import { exportImagesToPdf } from "@/lib/pdfExport";
@@ -85,6 +85,7 @@ const FileRenderDownload: React.FC<FileRenderDownloadProps> = ({
   const [previewIndex, setPreviewIndex] = useState<number | null>(null);
   const [comparisonIndex, setComparisonIndex] = useState<number | null>(null);
   const [responsiveIndex, setResponsiveIndex] = useState<number | null>(null);
+  const [expandedToolsIndex, setExpandedToolsIndex] = useState<number | null>(null);
   const [viewMode, setViewMode] = useState<ViewMode>(
     loadFromLocalStorage<ViewMode>("downloadViewMode") || "list"
   );
@@ -473,9 +474,9 @@ const FileRenderDownload: React.FC<FileRenderDownloadProps> = ({
                 hideItems
               />
 
-              {/* List of converted images */}
-              <div className="border rounded-lg p-4 max-h-96 overflow-y-auto space-y-2 bg-card text-card-foreground">
-                <ul className="space-y-2">
+              {/* List of converted images (mobile-first native cards with thumbnail + 44px actions) */}
+              <div className="space-y-3 max-h-[28rem] overflow-y-auto pr-1">
+                <ul className="space-y-3">
                   {converted.map((image, index) => {
                     const outBytes = Math.ceil(
                       ((image.image_data.split(",")[1] || "").length * 3) / 4
@@ -486,70 +487,82 @@ const FileRenderDownload: React.FC<FileRenderDownloadProps> = ({
                       origBytes > 0
                         ? Math.round(((origBytes - outBytes) / origBytes) * 100)
                         : 0;
+                    const toolsOpen = expandedToolsIndex === index;
                     return (
                     <li
                       key={index}
-                      className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-2.5 hover:bg-muted/50 rounded-md transition-colors"
+                      className="flex flex-col gap-3 p-3 rounded-xl border bg-card text-card-foreground shadow-xs"
                     >
-                      <div className="min-w-0 flex-1">
-                        <a
-                          download={image.image_name}
-                          href={image.image_data}
-                          title={t("downloadResults.downloadTitle", {
-                            fileName: image.image_name,
-                          })}
-                          className="flex items-center space-x-2 text-sm text-primary hover:underline truncate"
-                        >
-                          <FileText size={18} className="flex-shrink-0" aria-hidden="true" />
-                          <span className="truncate font-medium">{image.image_name}</span>
-                        </a>
-                        <div className="flex items-center gap-2 text-xs text-muted-foreground mt-0.5 tabular-nums pl-6">
-                          {origBytes > 0 && (
-                            <span>{formatBytes(origBytes)} →</span>
-                          )}
-                          <span className="font-medium text-foreground">
-                            {formatBytes(outBytes)}
-                          </span>
-                          {origBytes > 0 && savedPct > 0 && (
-                            <span className="px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 font-semibold">
-                              -{savedPct}%
+                      <div className="flex items-center gap-3 min-w-0">
+                        <img
+                          src={image.image_data}
+                          alt={image.image_name}
+                          onClick={() => setPreviewIndex(index)}
+                          className="w-14 h-14 rounded-lg object-cover border shrink-0 cursor-pointer"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <a
+                            download={image.image_name}
+                            href={image.image_data}
+                            title={t("downloadResults.downloadTitle", {
+                              fileName: image.image_name,
+                            })}
+                            className="text-sm font-semibold text-primary hover:underline truncate block"
+                          >
+                            {image.image_name}
+                          </a>
+                          <div className="flex items-center gap-2 text-xs text-muted-foreground mt-1 tabular-nums flex-wrap">
+                            {origBytes > 0 && (
+                              <span>{formatBytes(origBytes)} →</span>
+                            )}
+                            <span className="font-semibold text-foreground">
+                              {formatBytes(outBytes)}
                             </span>
-                          )}
+                            {origBytes > 0 && savedPct > 0 && (
+                              <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 font-semibold">
+                                -{savedPct}%
+                              </span>
+                            )}
+                          </div>
                         </div>
                       </div>
-                      <div className="flex flex-wrap items-center justify-end gap-1">
+
+                      {/* Primary 44px touch actions */}
+                      <div className="grid grid-cols-4 gap-2">
                         <Button
                           type="button"
                           variant="outline"
-                          size="icon"
-                          className="h-8 w-8 p-1"
-                          onClick={() => copyDataUri(image)}
-                          aria-label={t("downloadResults.copyDataUri")}
-                          title={t("downloadResults.copyDataUri")}
-                        >
-                          <Code2 size={16} aria-hidden="true" />
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="icon"
-                          className="h-8 w-8 p-1"
-                          onClick={() => handleSmartNameAndAlt(image, index)}
-                          aria-label={t("ai.smartNameAction")}
-                          title={t("ai.smartNameAction")}
-                        >
-                          <Sparkles size={16} aria-hidden="true" />
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="icon"
-                          className="h-8 w-8 p-1"
-                          onClick={() => handleShareImage(image)}
-                          aria-label={t("downloadResults.shareTitle", {
+                          className="min-h-11 px-2 text-xs gap-1.5"
+                          onClick={() => setPreviewIndex(index)}
+                          aria-label={t("downloadResults.previewTitle", {
                             fileName: image.image_name,
                           })}
-                          title={t("downloadResults.shareTitle", {
+                        >
+                          <Eye size={16} aria-hidden="true" />
+                          <span className="hidden sm:inline">{t("comparison.after")}</span>
+                        </Button>
+                        <Button
+                          variant="default"
+                          className="min-h-11 px-2 text-xs gap-1.5"
+                          asChild
+                        >
+                          <a
+                            download={image.image_name}
+                            href={image.image_data}
+                            aria-label={t("downloadResults.downloadTitle", {
+                              fileName: image.image_name,
+                            })}
+                          >
+                            <Download size={16} aria-hidden="true" />
+                            <span className="hidden sm:inline">Save</span>
+                          </a>
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          className="min-h-11 px-2 text-xs gap-1.5"
+                          onClick={() => handleShareImage(image)}
+                          aria-label={t("downloadResults.shareTitle", {
                             fileName: image.image_name,
                           })}
                         >
@@ -557,70 +570,79 @@ const FileRenderDownload: React.FC<FileRenderDownloadProps> = ({
                         </Button>
                         <Button
                           type="button"
-                          variant="outline"
-                          size="icon"
-                          className="h-8 w-8 p-1"
-                          onClick={() => copyImageToClipboard(image)}
-                          aria-label={t("downloadResults.copyTitle")}
-                          title={t("downloadResults.copyTitle")}
+                          variant={toolsOpen ? "secondary" : "outline"}
+                          className="min-h-11 px-2 text-xs"
+                          onClick={() =>
+                            setExpandedToolsIndex(toolsOpen ? null : index)
+                          }
+                          aria-expanded={toolsOpen}
+                          aria-label="More tools"
                         >
-                          <Copy size={16} aria-hidden="true" />
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="icon"
-                          className="h-8 w-8 p-1"
-                          onClick={() => setResponsiveIndex(index)}
-                          aria-label={t("responsive.title")}
-                          title={t("responsive.title")}
-                        >
-                          <Layers size={16} aria-hidden="true" />
-                        </Button>
-                        {/* Comparison button */}
-                        {originalUrls.has(index) && (
-                          <Button
-                            variant="outline"
-                            size="icon"
-                            className="h-8 w-8 p-1"
-                            onClick={() =>
-                              setComparisonIndex(
-                                comparisonIndex === index ? null : index
-                              )
-                            }
-                            title={t("comparison.toggle")}
-                          >
-                            <SplitSquareHorizontal size={16} />
-                          </Button>
-                        )}
-                        <Button
-                          variant="outline"
-                          size="icon"
-                          className="h-8 w-8 p-1 transition-colors duration-150 ease-in-out"
-                          onClick={() => setPreviewIndex(index)}
-                          title={t("downloadResults.previewTitle", {
-                            fileName: image.image_name,
-                          })}
-                        >
-                          <Eye size={16} />
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          className="h-8 w-8 p-1 rounded-full transition-colors duration-150 ease-in-out"
-                          asChild
-                          title={t("downloadResults.downloadTitle", {
-                            fileName: image.image_name,
-                          })}
-                        >
-                          <a
-                            download={image.image_name}
-                            href={image.image_data}
-                          >
-                            <Download size={20} />
-                          </a>
+                          <MoreHorizontal size={16} aria-hidden="true" />
                         </Button>
                       </div>
+
+                      {/* Expandable secondary tools */}
+                      {toolsOpen && (
+                        <div className="flex flex-wrap gap-2 pt-2 border-t">
+                          {originalUrls.has(index) && (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              className="min-h-10 text-xs gap-1.5"
+                              onClick={() =>
+                                setComparisonIndex(
+                                  comparisonIndex === index ? null : index
+                                )
+                              }
+                            >
+                              <SplitSquareHorizontal size={15} aria-hidden="true" />
+                              {t("comparison.toggle")}
+                            </Button>
+                          )}
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="min-h-10 text-xs gap-1.5"
+                            onClick={() => copyImageToClipboard(image)}
+                          >
+                            <Copy size={15} aria-hidden="true" />
+                            PNG
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="min-h-10 text-xs gap-1.5"
+                            onClick={() => copyDataUri(image)}
+                          >
+                            <Code2 size={15} aria-hidden="true" />
+                            Data URI
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="min-h-10 text-xs gap-1.5"
+                            onClick={() => handleSmartNameAndAlt(image, index)}
+                          >
+                            <Sparkles size={15} aria-hidden="true" />
+                            SEO Name
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="min-h-10 text-xs gap-1.5"
+                            onClick={() => setResponsiveIndex(index)}
+                          >
+                            <Layers size={15} aria-hidden="true" />
+                            {t("responsive.title")}
+                          </Button>
+                        </div>
+                      )}
                     </li>
                     );
                   })}

@@ -1,9 +1,9 @@
 import React, { useState, useCallback, useEffect, useRef, Suspense, lazy } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
-import { Label } from "@/components/ui/label";
 import {
   UploadCloud,
+  FolderOpen,
   XCircle,
   FileImage,
   Eye,
@@ -370,9 +370,22 @@ const FileUpload: React.FC<FileUploadProps> = ({
 
       {/* Upload area */}
       <div>
-        <Label
-          htmlFor="file-upload"
-          className="flex flex-col items-center justify-center w-full h-48 border-2 border-dashed rounded-lg cursor-pointer bg-card hover:bg-muted/50 transition-colors"
+        <input
+          {...getInputProps()}
+          id="file-upload"
+          className="hidden"
+        />
+        <div
+          role="button"
+          tabIndex={0}
+          onClick={() => open()}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              open();
+            }
+          }}
+          className="flex flex-col items-center justify-center w-full h-44 sm:h-48 border-2 border-dashed rounded-xl cursor-pointer bg-card hover:bg-muted/50 transition-colors px-4 text-center"
         >
           <div className="flex flex-col items-center justify-center pt-5 pb-6">
             <UploadCloud className="w-10 h-10 mb-3 text-muted-foreground" aria-hidden="true" />
@@ -389,15 +402,23 @@ const FileUpload: React.FC<FileUploadProps> = ({
               {t("fileUpload.pasteHint")}
             </p>
           </div>
-          <input
-            {...getInputProps()}
-            id="file-upload"
-            className="hidden"
-          />
-        </Label>
+        </div>
 
-        {/* Camera, Scan, URL import + Try Sample buttons */}
+        {/* Classic Files/Gallery picker + Camera, Scan, URL import + Try Sample buttons */}
         <div className="flex flex-wrap justify-center gap-2 mt-3">
+          <Button
+            type="button"
+            variant="default"
+            size="sm"
+            onClick={(e) => {
+              e.stopPropagation();
+              open();
+            }}
+            className="text-xs min-h-11 px-4"
+          >
+            <FolderOpen size={15} className="mr-1.5" aria-hidden="true" />
+            {t("fileUpload.browseGallery")}
+          </Button>
           <Button
             type="button"
             variant="outline"
@@ -407,9 +428,9 @@ const FileUpload: React.FC<FileUploadProps> = ({
               setCameraMode("photo");
               setCameraOpen(true);
             }}
-            className="text-xs min-h-9"
+            className="text-xs min-h-11 px-3.5"
           >
-            <Camera size={14} className="mr-1.5" aria-hidden="true" />
+            <Camera size={15} className="mr-1.5" aria-hidden="true" />
             {t("camera.takePhotoBtn")}
           </Button>
           <Button
@@ -421,9 +442,9 @@ const FileUpload: React.FC<FileUploadProps> = ({
               setCameraMode("scan");
               setCameraOpen(true);
             }}
-            className="text-xs min-h-9"
+            className="text-xs min-h-11 px-3.5"
           >
-            <ScanText size={14} className="mr-1.5" aria-hidden="true" />
+            <ScanText size={15} className="mr-1.5" aria-hidden="true" />
             {t("camera.scanDocBtn")}
           </Button>
           <Button
@@ -434,9 +455,9 @@ const FileUpload: React.FC<FileUploadProps> = ({
               e.stopPropagation();
               setUrlImporterOpen(true);
             }}
-            className="text-xs min-h-9"
+            className="text-xs min-h-11 px-3.5"
           >
-            <Link size={14} className="mr-1.5" aria-hidden="true" />
+            <Link size={15} className="mr-1.5" aria-hidden="true" />
             {t("fileUpload.urlImport")}
           </Button>
           <Button
@@ -445,9 +466,9 @@ const FileUpload: React.FC<FileUploadProps> = ({
             size="sm"
             disabled={batchBusy}
             onClick={handleTrySample}
-            className="text-xs min-h-9"
+            className="text-xs min-h-11 px-3.5"
           >
-            <Sparkles size={14} className="mr-1.5" aria-hidden="true" />
+            <Sparkles size={15} className="mr-1.5" aria-hidden="true" />
             {t("fileUpload.trySample")}
           </Button>
         </div>
@@ -537,37 +558,39 @@ const FileUpload: React.FC<FileUploadProps> = ({
                   {itemsWithIds.map((fileItem, index) => (
                     <li
                       key={fileItem.id}
-                      className="flex items-center justify-between p-2 rounded-md hover:bg-muted/50 transition-colors duration-150 ease-in-out"
+                      className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 p-2.5 rounded-lg border border-border/50 bg-background/50 hover:bg-muted/50 transition-colors"
                     >
-                      <div className="flex items-center space-x-2 truncate">
+                      <div className="flex items-center gap-3 min-w-0">
                         {fileItem.thumbnail ? (
                           <img
                             src={fileItem.thumbnail}
                             alt={fileItem.file.name}
-                            className="w-8 h-8 rounded object-cover flex-shrink-0"
+                            className="w-11 h-11 rounded-md object-cover flex-shrink-0 border"
                           />
                         ) : (
                           <FileImage
-                            size={18}
+                            size={22}
                             className="text-muted-foreground flex-shrink-0"
                             aria-hidden="true"
                           />
                         )}
-                        <span
-                          className="text-sm truncate text-foreground"
-                          title={fileItem.file.name}
-                        >
-                          {fileItem.file.name}
-                        </span>
-                        <span className="text-xs text-muted-foreground">
-                          ({(fileItem.file.size / 1024).toFixed(1)} KB)
-                        </span>
+                        <div className="min-w-0 flex-1">
+                          <p
+                            className="text-sm font-medium truncate text-foreground"
+                            title={fileItem.file.name}
+                          >
+                            {fileItem.file.name}
+                          </p>
+                          <p className="text-xs text-muted-foreground tabular-nums">
+                            {(fileItem.file.size / 1024).toFixed(1)} KB
+                          </p>
+                        </div>
                       </div>
-                      <div className="flex items-center space-x-1">
+                      <div className="flex items-center justify-end gap-2 flex-wrap">
                         <Button
                           variant="outline"
                           size="icon"
-                          className="h-8 w-8 p-1 transition-colors duration-150 ease-in-out"
+                          className="h-10 w-10"
                           disabled={batchBusy}
                           onClick={(e) => {
                             e.stopPropagation();
@@ -576,12 +599,12 @@ const FileUpload: React.FC<FileUploadProps> = ({
                           aria-label={t("camera.scanCleanTitle")}
                           title={t("camera.scanCleanTitle")}
                         >
-                          <ScanText size={16} aria-hidden="true" />
+                          <ScanText size={17} aria-hidden="true" />
                         </Button>
                         <Button
                           variant="outline"
                           size="icon"
-                          className="h-8 w-8 p-1 transition-colors duration-150 ease-in-out"
+                          className="h-10 w-10"
                           disabled={batchBusy}
                           onClick={(e) => {
                             e.stopPropagation();
@@ -590,12 +613,12 @@ const FileUpload: React.FC<FileUploadProps> = ({
                           aria-label={t("restore.autoAll")}
                           title={t("restore.autoAll")}
                         >
-                          <Wand2 size={16} aria-hidden="true" />
+                          <Wand2 size={17} aria-hidden="true" />
                         </Button>
                         <Button
                           variant="outline"
                           size="icon"
-                          className="h-8 w-8 p-1 transition-colors duration-150 ease-in-out"
+                          className="h-10 w-10"
                           onClick={(e) => {
                             e.stopPropagation();
                             setExifIndex(index);
@@ -607,12 +630,12 @@ const FileUpload: React.FC<FileUploadProps> = ({
                             fileName: fileItem.file.name,
                           })}
                         >
-                          <Info size={16} aria-hidden="true" />
+                          <Info size={17} aria-hidden="true" />
                         </Button>
                         <Button
                           variant="outline"
                           size="icon"
-                          className="h-8 w-8 p-1 transition-colors duration-150 ease-in-out"
+                          className="h-10 w-10"
                           onClick={(e) => {
                             e.stopPropagation();
                             handlePreviewOpen(index);
@@ -624,12 +647,12 @@ const FileUpload: React.FC<FileUploadProps> = ({
                             fileName: fileItem.file.name,
                           })}
                         >
-                          <Eye size={16} aria-hidden="true" />
+                          <Eye size={17} aria-hidden="true" />
                         </Button>
                         <Button
                           variant="ghost"
                           size="icon"
-                          className="text-destructive hover:text-destructive/80 h-8 w-8 p-1 rounded-full transition-colors duration-150 ease-in-out"
+                          className="text-destructive hover:text-destructive/80 h-10 w-10 rounded-full"
                           onClick={(e) => {
                             e.stopPropagation();
                             handleRemoveFile(index);

@@ -28,7 +28,8 @@
     "pasteHint": "或从剪贴板粘贴 (Ctrl+V)",
     "dropzoneActive": "将文件拖放到这里...",
     "urlImport": "从URL导入",
-    "trySample": "试用示例图片"
+    "trySample": "试用示例图片",
+    "browseGallery": "选择文件 / 相册"
   },
   "convertAction": {
     "cardTitle": "处理图片",
@@ -175,7 +176,11 @@
     "title": "处理历史",
     "noHistory": "暂无处理历史",
     "clearHistory": "清除历史",
-    "restore": "恢复设置"
+    "restore": "恢复设置",
+    "reopen": "重新打开",
+    "reopenedToast": "已从历史记录恢复会话！",
+    "restoredToast": "已恢复设置！",
+    "clearedToast": "所有历史记录与保存的数据已清除。"
   },
   "rename": {
     "title": "批量重命名",
@@ -403,5 +408,11 @@
     "button": "赞助支持",
     "tooltip": "通过 Selar ShowLove 支持 ImageProx",
     "footerLink": "赞助 / 捐赠"
+  },
+  "mobile": {
+    "tabUpload": "上传",
+    "tabOptimize": "优化",
+    "tabResults": "结果",
+    "nextOptimize": "去优化"
   }
 }

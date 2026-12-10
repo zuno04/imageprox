@@ -1,8 +1,74 @@
 import { get, set, del, keys } from 'idb-keyval';
-import type { HistoryEntry, ProcessingOptions, SessionStats } from '@/types';
+import type {
+  ConvertedImage,
+  HistoryEntry,
+  ProcessingOptions,
+  SessionStats,
+  StoredFileRecord,
+} from '@/types';
 
 const HISTORY_KEY_PREFIX = 'history_';
+const ACTIVE_SESSION_KEY = 'imageprox_active_session';
 const MAX_HISTORY_ENTRIES = 20;
+
+export function filesToStoredRecords(files: File[]): StoredFileRecord[] {
+  return files.map((file) => ({
+    name: file.name,
+    type: file.type,
+    lastModified: file.lastModified,
+    blob: file,
+  }));
+}
+
+export function storedRecordsToFiles(records?: StoredFileRecord[]): File[] {
+  if (!records?.length) return [];
+  return records.map(
+    (rec) =>
+      new File([rec.blob], rec.name, {
+        type: rec.type,
+        lastModified: rec.lastModified,
+      })
+  );
+}
+
+export async function saveActiveSession(
+  files: File[],
+  converted: ConvertedImage[]
+): Promise<void> {
+  try {
+    if (files.length === 0 && converted.length === 0) {
+      await del(ACTIVE_SESSION_KEY);
+      return;
+    }
+    await set(ACTIVE_SESSION_KEY, {
+      originalFiles: filesToStoredRecords(files),
+      convertedImages: converted,
+      updatedAt: Date.now(),
+    });
+  } catch (error) {
+    console.error('Error saving active session:', error);
+  }
+}
+
+export async function loadActiveSession(): Promise<{
+  files: File[];
+  converted: ConvertedImage[];
+}> {
+  try {
+    const data = await get<{
+      originalFiles?: StoredFileRecord[];
+      convertedImages?: ConvertedImage[];
+    }>(ACTIVE_SESSION_KEY);
+    if (!data) return { files: [], converted: [] };
+    return {
+      files: storedRecordsToFiles(data.originalFiles),
+      converted: Array.isArray(data.convertedImages) ? data.convertedImages : [],
+    };
+  } catch (error) {
+    console.error('Error loading active session:', error);
+    return { files: [], converted: [] };
+  }
+}
 
 /**
  * Save a history entry
@@ -96,7 +162,10 @@ export async function clearHistory(): Promise<void> {
       (key) => typeof key === 'string' && key.startsWith(HISTORY_KEY_PREFIX)
     ) as string[];
 
-    await Promise.all(historyKeys.map((key) => del(key)));
+    await Promise.all([
+      ...historyKeys.map((key) => del(key)),
+      del(ACTIVE_SESSION_KEY),
+    ]);
   } catch (error) {
     console.error('Error clearing history:', error);
   }
@@ -108,7 +177,9 @@ export async function clearHistory(): Promise<void> {
 export function createHistoryEntry(
   filesCount: number,
   options: ProcessingOptions,
-  stats: SessionStats
+  stats: SessionStats,
+  originalFiles?: File[],
+  convertedImages?: ConvertedImage[]
 ): HistoryEntry {
   return {
     id: crypto.randomUUID(),
@@ -116,6 +187,8 @@ export function createHistoryEntry(
     filesCount,
     options,
     stats,
+    originalFiles: originalFiles ? filesToStoredRecords(originalFiles) : undefined,
+    convertedImages,
   };
 }
 

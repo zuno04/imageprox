@@ -28,7 +28,8 @@
     "pasteHint": "o pega desde el portapapeles (Ctrl+V)",
     "dropzoneActive": "Suelta los archivos aquí...",
     "urlImport": "Importar desde URL",
-    "trySample": "Probar foto de ejemplo"
+    "trySample": "Probar foto de ejemplo",
+    "browseGallery": "Elegir archivos / Galería"
   },
   "convertAction": {
     "cardTitle": "Procesar imágenes",
@@ -175,7 +176,11 @@
     "title": "Historial de procesamiento",
     "noHistory": "Sin historial de procesamiento",
     "clearHistory": "Borrar historial",
-    "restore": "Restaurar configuración"
+    "restore": "Restaurar configuración",
+    "reopen": "Reabrir",
+    "reopenedToast": "¡Sesión restaurada desde el historial!",
+    "restoredToast": "¡Ajustes restaurados!",
+    "clearedToast": "Todo el historial y los datos guardados han sido borrados."
   },
   "rename": {
     "title": "Renombrado masivo",
@@ -403,5 +408,11 @@
     "button": "Donar",
     "tooltip": "Apoyar a ImageProx en Selar ShowLove",
     "footerLink": "Apoyar / Donar"
+  },
+  "mobile": {
+    "tabUpload": "Subir",
+    "tabOptimize": "Optimizar",
+    "tabResults": "Resultados",
+    "nextOptimize": "Optimizar"
   }
 }

@@ -106,6 +106,16 @@ export interface SessionStats {
 }
 
 /**
+ * Serializable file record for IndexedDB persistence
+ */
+export interface StoredFileRecord {
+  name: string;
+  type: string;
+  lastModified: number;
+  blob: Blob;
+}
+
+/**
  * Processing history entry
  */
 export interface HistoryEntry {
@@ -114,6 +124,8 @@ export interface HistoryEntry {
   filesCount: number;
   options: ProcessingOptions;
   stats: SessionStats;
+  originalFiles?: StoredFileRecord[];
+  convertedImages?: ConvertedImage[];
 }
 
 /**

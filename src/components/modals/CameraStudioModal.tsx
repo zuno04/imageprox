@@ -57,6 +57,14 @@ const CameraStudioModal: React.FC<CameraStudioModalProps> = ({
   capturedRef.current = captured;
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const nativeCameraInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (open) {
+      setMode(initialMode);
+      setFacingMode(initialMode === "scan" ? "environment" : "user");
+    }
+  }, [open, initialMode]);
 
   const stopStream = useCallback(() => {
     if (streamRef.current) {
@@ -128,9 +136,27 @@ const CameraStudioModal: React.FC<CameraStudioModalProps> = ({
     setBusy(true);
 
     try {
+      const vw = video.videoWidth;
+      const vh = video.videoHeight;
+      const targetAspect = 4 / 3;
+      const videoAspect = vw / vh;
+
+      // Match the visible object-cover 4:3 viewport so the scan guide aligns with the capture
+      let sx = 0;
+      let sy = 0;
+      let sw = vw;
+      let sh = vh;
+      if (videoAspect > targetAspect) {
+        sw = Math.round(vh * targetAspect);
+        sx = Math.round((vw - sw) / 2);
+      } else if (videoAspect < targetAspect) {
+        sh = Math.round(vw / targetAspect);
+        sy = Math.round((vh - sh) / 2);
+      }
+
       const canvas = document.createElement("canvas");
-      canvas.width = video.videoWidth;
-      canvas.height = video.videoHeight;
+      canvas.width = sw;
+      canvas.height = sh;
       const ctx = canvas.getContext("2d");
       if (!ctx) return;
 
@@ -139,7 +165,7 @@ const CameraStudioModal: React.FC<CameraStudioModalProps> = ({
         ctx.translate(canvas.width, 0);
         ctx.scale(-1, 1);
       }
-      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      ctx.drawImage(video, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
 
       let blob: Blob;
       if (mode === "scan") {
@@ -230,36 +256,98 @@ const CameraStudioModal: React.FC<CameraStudioModalProps> = ({
           <div className="grid grid-cols-2 gap-2">
             <Button
               type="button"
-              size="sm"
               variant={mode === "photo" ? "default" : "outline"}
+              className="min-h-11"
               onClick={() => {
                 setMode("photo");
                 setFacingMode("user");
               }}
             >
-              <Camera size={14} className="mr-1.5" aria-hidden="true" />
+              <Camera size={15} className="mr-1.5" aria-hidden="true" />
               {t("camera.modePhoto")}
             </Button>
             <Button
               type="button"
-              size="sm"
               variant={mode === "scan" ? "default" : "outline"}
+              className="min-h-11"
               onClick={() => {
                 setMode("scan");
                 setFacingMode("environment");
               }}
             >
-              <ScanText size={14} className="mr-1.5" aria-hidden="true" />
+              <ScanText size={15} className="mr-1.5" aria-hidden="true" />
               {t("camera.modeScan")}
             </Button>
           </div>
 
+          <input
+            ref={nativeCameraInputRef}
+            type="file"
+            accept="image/*"
+            capture={facingMode === "user" ? "user" : "environment"}
+            className="hidden"
+            onChange={async (e) => {
+              const file = e.target.files?.[0];
+              e.target.value = "";
+              if (!file) return;
+              setBusy(true);
+              try {
+                let finalFile = file;
+                if (mode === "scan") {
+                  const url = URL.createObjectURL(file);
+                  const img = new Image();
+                  await new Promise<void>((resolve, reject) => {
+                    img.onload = () => resolve();
+                    img.onerror = () => reject(new Error("Load failed"));
+                    img.src = url;
+                  });
+                  const c = document.createElement("canvas");
+                  c.width = img.naturalWidth;
+                  c.height = img.naturalHeight;
+                  const cctx = c.getContext("2d");
+                  if (cctx) {
+                    cctx.drawImage(img, 0, 0);
+                    const blob = await processDocumentScan(c, {
+                      autoCrop,
+                      style: scanStyle,
+                    });
+                    finalFile = new File(
+                      [blob],
+                      `scan-${Date.now().toString(36)}.png`,
+                      { type: blob.type, lastModified: Date.now() }
+                    );
+                  }
+                  URL.revokeObjectURL(url);
+                }
+                const previewUrl = URL.createObjectURL(finalFile);
+                setCaptured((prev) => [
+                  ...prev,
+                  { id: crypto.randomUUID(), file: finalFile, previewUrl },
+                ]);
+              } catch {
+                toast.error(t("camera.captureError"));
+              } finally {
+                setBusy(false);
+              }
+            }}
+          />
+
           {/* Live Camera Viewport */}
           <div className="relative aspect-[4/3] w-full rounded-xl overflow-hidden bg-black flex items-center justify-center">
             {error ? (
-              <div className="p-4 text-center text-sm text-red-300 flex flex-col items-center gap-2">
+              <div className="p-4 text-center text-sm text-red-300 flex flex-col items-center gap-3">
                 <AlertCircle size={24} aria-hidden="true" />
                 <span>{error}</span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  className="min-h-11 px-4"
+                  onClick={() => nativeCameraInputRef.current?.click()}
+                >
+                  <Camera size={15} className="mr-1.5" aria-hidden="true" />
+                  {mode === "scan" ? t("camera.scanPage") : t("camera.takePhoto")}
+                </Button>
               </div>
             ) : (
               <>
@@ -285,7 +373,7 @@ const CameraStudioModal: React.FC<CameraStudioModalProps> = ({
               type="button"
               size="icon"
               variant="secondary"
-              className="absolute top-3 right-3 h-9 w-9 rounded-full bg-black/60 text-white hover:bg-black/80"
+              className="absolute top-3 right-3 h-11 w-11 rounded-full bg-black/60 text-white hover:bg-black/80"
               onClick={() =>
                 setFacingMode((prev) =>
                   prev === "user" ? "environment" : "user"
@@ -294,31 +382,31 @@ const CameraStudioModal: React.FC<CameraStudioModalProps> = ({
               aria-label={t("camera.switchCamera")}
               title={t("camera.switchCamera")}
             >
-              <SwitchCamera size={16} aria-hidden="true" />
+              <SwitchCamera size={18} aria-hidden="true" />
             </Button>
           </div>
 
           {/* Document Scanner Controls */}
           {mode === "scan" && (
             <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-lg border bg-muted/30 text-xs">
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2.5 min-h-10">
                 <Checkbox
                   id="docAutoCrop"
                   checked={autoCrop}
                   onCheckedChange={(v) => setAutoCrop(v === true)}
                 />
-                <Label htmlFor="docAutoCrop" className="text-xs">
+                <Label htmlFor="docAutoCrop" className="text-xs cursor-pointer">
                   {t("camera.autoCrop")}
                 </Label>
               </div>
-              <div className="flex items-center gap-1">
+              <div className="flex items-center gap-1.5">
                 {(["magic", "bw", "original"] as ScanStyle[]).map((s) => (
                   <Button
                     key={s}
                     type="button"
                     size="sm"
                     variant={scanStyle === s ? "default" : "outline"}
-                    className="h-7 text-[11px] px-2"
+                    className="min-h-9 text-xs px-3"
                     onClick={() => setScanStyle(s)}
                   >
                     {t(`camera.style_${s}`)}

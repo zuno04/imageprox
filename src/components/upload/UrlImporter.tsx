@@ -51,28 +51,54 @@ const UrlImporter: React.FC<UrlImporterProps> = ({
     setError(null);
 
     try {
-      const parsed = new URL(url.trim());
+      const trimmed = url.trim();
+
+      // Support pasted data:image/... URLs directly
+      if (trimmed.startsWith('data:image/') && !trimmed.startsWith('data:image/svg')) {
+        const res = await fetch(trimmed);
+        const blob = await res.blob();
+        const ext = blob.type.split('/')[1] || 'png';
+        const file = new File([blob], `pasted-image.${ext}`, {
+          type: blob.type || 'image/png',
+        });
+        onImport(file);
+        toast.success(t('toast.importSuccess', { count: 1 }));
+        onOpenChange(false);
+        setUrl('');
+        return;
+      }
+
+      const parsed = new URL(trimmed);
       if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
         throw new Error('Only HTTP and HTTPS URLs are supported');
       }
 
-      // Try to fetch the image
-      const response = await fetch(parsed.href, {
-        mode: 'cors',
+      const fetchImageBlob = async (targetUrl: string): Promise<Blob> => {
+        const response = await fetch(targetUrl, { mode: 'cors' });
+        if (!response.ok) {
+          throw new Error(`HTTP error! status: ${response.status}`);
+        }
+        const contentType = response.headers.get('content-type')?.toLowerCase() ?? '';
+        if (!contentType.startsWith('image/') || contentType.includes('svg')) {
+          throw new Error('URL does not point to a supported raster image');
+        }
+        return response.blob();
+      };
+
+      let blob: Blob;
+      try {
+        // 1. Try direct browser fetch first (no third-party proxy)
+        blob = await fetchImageBlob(parsed.href);
+      } catch {
+        // 2. Fallback to CORS-enabled public image proxy (wsrv.nl) when origin blocks CORS
+        const proxyUrl = `https://wsrv.nl/?url=${encodeURIComponent(parsed.href)}`;
+        blob = await fetchImageBlob(proxyUrl);
+      }
+
+      const filename = extractFilename(trimmed);
+      const file = new File([blob], filename, {
+        type: blob.type || 'image/jpeg',
       });
-
-      if (!response.ok) {
-        throw new Error(`HTTP error! status: ${response.status}`);
-      }
-
-      const contentType = response.headers.get('content-type')?.toLowerCase() ?? '';
-      if (!contentType.startsWith('image/') || contentType.includes('svg')) {
-        throw new Error('URL does not point to a supported raster image');
-      }
-
-      const blob = await response.blob();
-      const filename = extractFilename(url);
-      const file = new File([blob], filename, { type: blob.type });
 
       onImport(file);
       toast.success(t('toast.importSuccess', { count: 1 }));

@@ -28,7 +28,8 @@
     "pasteHint": "oder aus Zwischenablage einfügen (Strg+V)",
     "dropzoneActive": "Dateien hier ablegen...",
     "urlImport": "Von URL importieren",
-    "trySample": "Beispielfoto testen"
+    "trySample": "Beispielfoto testen",
+    "browseGallery": "Dateien / Galerie wählen"
   },
   "convertAction": {
     "cardTitle": "Bilder verarbeiten",
@@ -175,7 +176,11 @@
     "title": "Verarbeitungshistorie",
     "noHistory": "Noch keine Verarbeitungshistorie",
     "clearHistory": "Historie löschen",
-    "restore": "Einstellungen wiederherstellen"
+    "restore": "Einstellungen wiederherstellen",
+    "reopen": "Erneut öffnen",
+    "reopenedToast": "Sitzung aus dem Verlauf wiederhergestellt!",
+    "restoredToast": "Einstellungen wiederhergestellt!",
+    "clearedToast": "Gesamter Verlauf und gespeicherte Daten gelöscht."
   },
   "rename": {
     "title": "Massenumbenennung",
@@ -403,5 +408,11 @@
     "button": "Spenden",
     "tooltip": "ImageProx über Selar ShowLove unterstützen",
     "footerLink": "Unterstützen / Spenden"
+  },
+  "mobile": {
+    "tabUpload": "Hochladen",
+    "tabOptimize": "Optimieren",
+    "tabResults": "Ergebnisse",
+    "nextOptimize": "Optimieren"
   }
 }
