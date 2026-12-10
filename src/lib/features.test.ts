@@ -10,6 +10,7 @@ import { generateSmartNameAndAlt } from "./aiNaming";
 import { matchesShortcut } from "./shortcuts";
 import { detectDocumentBounds } from "./docScanner";
 import { planStudioTask } from "./studioAgent";
+import { parseSlashCommands } from "./aiCommands";
 import {
   assimilateOrganismSkill,
   evaluateOrganismCouncil,
@@ -152,5 +153,23 @@ describe("organism", () => {
 
     const votes = evaluateOrganismCouncil(g2, DEFAULT_OPTIONS, 2);
     expect(votes).toHaveLength(4);
+  });
+});
+
+describe("aiCommands", () => {
+  it("parses chained trending slash commands into a universal prompt and local plan", () => {
+    const parsed = parseSlashCommands(
+      "/identitylock /studioquality charcoal blazer",
+      1
+    );
+    expect(parsed).not.toBeNull();
+    expect(parsed?.matched.map((m) => m.command)).toEqual([
+      "/identitylock",
+      "/studioquality",
+    ]);
+    expect(parsed?.combinedUniversalPrompt).toContain("[STRICT IDENTITY LOCK]");
+    expect(parsed?.combinedUniversalPrompt).toContain("[STUDIO QUALITY]");
+    expect(parsed?.combinedUniversalPrompt).toContain("charcoal blazer");
+    expect(parsed?.mergedPlan.runProcess).toBe(true);
   });
 });

@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from "react";
+import React, { useState, useRef, useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import {
   Bot,
@@ -10,8 +10,9 @@ import {
   Upload,
   Camera,
   CheckCircle2,
-  KeyRound,
   ExternalLink,
+  Copy,
+  Slash,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -21,20 +22,13 @@ import {
   smartCropFiles,
   enhanceFiles,
   scanDocumentFiles,
-  runGenerativeEditOnFiles,
 } from "@/lib/studioAgent";
 import {
-  AI_PROVIDERS,
-  clearProviderApiKey,
-  getActiveProviderAuth,
-  getActiveProviderId,
-  getProviderApiKey,
-  getProviderInfo,
-  setActiveProviderId,
-  setProviderApiKey,
-  verifyProviderKey,
-  type AiProviderId,
-} from "@/lib/aiProviders";
+  AI_SLASH_COMMANDS,
+  EXTERNAL_AI_PLATFORMS,
+  type ExternalAiPlatform,
+} from "@/lib/aiCommands";
+import { copyImageFileToClipboard } from "@/lib/share";
 import { exportImagesToPdf } from "@/lib/pdfExport";
 import { exportImagesToPptx } from "@/lib/pptxExport";
 import { assimilateOrganismSkill, loadOrganism } from "@/lib/organism";
@@ -47,7 +41,8 @@ interface Message {
   text: string;
   quickReplies?: string[];
   showFileActions?: boolean;
-  showConnectAi?: boolean;
+  externalPrompt?: string;
+  universalPrompt?: string;
   executed?: boolean;
 }
 
@@ -85,15 +80,8 @@ const StudioAssistant: React.FC<StudioAssistantProps> = ({
   const { t, i18n } = useTranslation();
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
-  const [aiPanelOpen, setAiPanelOpen] = useState(false);
-  const [selectedProvider, setSelectedProvider] = useState<AiProviderId>(() =>
-    getActiveProviderId()
-  );
-  const [keyInput, setKeyInput] = useState(() =>
-    getProviderApiKey(getActiveProviderId())
-  );
-  const [activeAuth, setActiveAuth] = useState(() => getActiveProviderAuth());
-  const [verifyingKey, setVerifyingKey] = useState(false);
+  const [aiLauncherOpen, setAiLauncherOpen] = useState(false);
+  const [lastPrompt, setLastPrompt] = useState("");
 
   const [messages, setMessages] = useState<Message[]>(() => {
     const evolvedChips = loadOrganism()
@@ -101,13 +89,15 @@ const StudioAssistant: React.FC<StudioAssistantProps> = ({
       .map((s) => s.prompt);
     const chips = Array.from(
       new Set([
+        "/studioquality",
+        "/identitylock",
+        "/upscale",
+        "/cleanup",
+        "/deglare",
         t("bot.chipProfile"),
-        t("bot.chipRestore"),
-        t("bot.chipWeb"),
-        t("bot.chipScanPdf"),
         ...evolvedChips,
       ])
-    ).slice(0, 5);
+    ).slice(0, 6);
     return [
       {
         id: "welcome",
@@ -121,11 +111,25 @@ const StudioAssistant: React.FC<StudioAssistantProps> = ({
   const sendPromptRef = useRef<(text: string) => Promise<void>>(async () => {});
   const hasOnDeviceAi = isOnDeviceAiSupported();
 
+  // Live slash-command autocomplete when typing "/"
+  const slashMatches = useMemo(() => {
+    const trimmed = input.trimStart();
+    if (!trimmed.startsWith("/")) return [];
+    const lastToken = trimmed.split(/\s+/).pop()?.toLowerCase() || "/";
+    if (!lastToken.startsWith("/")) return [];
+    return AI_SLASH_COMMANDS.filter(
+      (c) =>
+        c.command.includes(lastToken) ||
+        c.title.toLowerCase().includes(lastToken.slice(1)) ||
+        c.aliases?.some((a) => a.includes(lastToken))
+    ).slice(0, 6);
+  }, [input]);
+
   useEffect(() => {
     if (listRef.current) {
       listRef.current.scrollTop = listRef.current.scrollHeight;
     }
-  }, [messages, open, busy, aiPanelOpen]);
+  }, [messages, open, busy, aiLauncherOpen]);
 
   useEffect(() => {
     if (open && externalPrompt) {
@@ -137,49 +141,47 @@ const StudioAssistant: React.FC<StudioAssistantProps> = ({
 
   if (!open) return null;
 
-  const selectedInfo = getProviderInfo(selectedProvider);
-  const activeInfo = activeAuth ? getProviderInfo(activeAuth.provider) : null;
-
-  const handleSelectProvider = (id: AiProviderId) => {
-    setSelectedProvider(id);
-    setKeyInput(getProviderApiKey(id));
-    if (getProviderApiKey(id).length > 8) {
-      setActiveProviderId(id);
-      setActiveAuth(getActiveProviderAuth());
-    }
-  };
-
-  const handleSaveProviderKey = async () => {
-    const trimmed = keyInput.trim();
-    if (!trimmed) return;
-    setVerifyingKey(true);
-    try {
-      const valid = await verifyProviderKey(selectedProvider, trimmed);
-      if (!valid) {
-        toast.error(`Invalid ${selectedInfo.shortName} API key or network error.`);
-        return;
+  const openExternalAiWindow = async (
+    target: ExternalAiPlatform,
+    promptOverride?: string
+  ) => {
+    const promptToUse = (promptOverride ?? lastPrompt) || input.trim();
+    if (files[0]) {
+      const copied = await copyImageFileToClipboard(files[0]);
+      if (copied) {
+        toast.success(
+          `Image copied! Paste (Ctrl+V) in ${target.name} to edit with your account.`
+        );
+      } else {
+        toast.info(`Opening ${target.name} — attach your image there.`);
       }
-      setProviderApiKey(selectedProvider, trimmed);
-      setActiveProviderId(selectedProvider);
-      setActiveAuth(getActiveProviderAuth());
-      setAiPanelOpen(false);
-      toast.success(`${selectedInfo.shortName} connected locally in your browser!`);
-    } finally {
-      setVerifyingKey(false);
+    } else if (promptToUse && navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(promptToUse).catch(() => {});
+      toast.info(`Opening ${target.name} in a new window...`);
     }
+
+    const url = target.buildUrl(promptToUse);
+    window.open(
+      url,
+      "_blank",
+      "noopener,noreferrer,width=1024,height=760"
+    );
   };
 
-  const handleDisconnectProvider = () => {
-    clearProviderApiKey(selectedProvider);
-    setKeyInput("");
-    setActiveAuth(getActiveProviderAuth());
-    toast.info(`${selectedInfo.shortName} key removed from browser storage.`);
+  const copyUniversalPrompt = async (text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast.success("Universal prompt copied! Works in Gemini, ChatGPT, Claude, Grok, Meta AI, Qwen & DeepSeek.");
+    } catch {
+      toast.error("Could not copy prompt.");
+    }
   };
 
   const sendPrompt = async (text: string) => {
     const trimmed = text.trim();
     if (!trimmed || busy) return;
 
+    setLastPrompt(trimmed);
     const userMsg: Message = {
       id: `u-${Date.now()}`,
       role: "user",
@@ -194,7 +196,6 @@ const StudioAssistant: React.FC<StudioAssistantProps> = ({
         imageCount: files.length,
         convertedCount: convertedImages.length,
         language: i18n.resolvedLanguage || i18n.language || "en",
-        firstFile: files[0],
       });
 
       if (plan.needsFiles) {
@@ -205,6 +206,7 @@ const StudioAssistant: React.FC<StudioAssistantProps> = ({
             role: "bot",
             text: plan.reply,
             showFileActions: true,
+            universalPrompt: plan.universalPrompt,
           },
         ]);
         return;
@@ -222,33 +224,10 @@ const StudioAssistant: React.FC<StudioAssistantProps> = ({
           workingFiles = await smartCropFiles(workingFiles, plan.smartCrop);
           edited = true;
         }
-
-        const auth = getActiveProviderAuth();
-        if (
-          plan.nanoBananaPrompt &&
-          auth &&
-          getProviderInfo(auth.provider).supportsImageEdit
-        ) {
-          try {
-            workingFiles = await runGenerativeEditOnFiles(
-              workingFiles,
-              plan.nanoBananaPrompt,
-              auth.provider,
-              auth.apiKey
-            );
-            edited = true;
-          } catch {
-            workingFiles = await enhanceFiles(
-              workingFiles,
-              plan.enhance ?? { autoColor: true, deblur: true, denoise: true }
-            );
-            edited = true;
-          }
-        } else if (plan.enhance) {
+        if (plan.enhance) {
           workingFiles = await enhanceFiles(workingFiles, plan.enhance);
           edited = true;
         }
-
         if (edited) {
           onReplaceFiles(workingFiles);
         }
@@ -290,7 +269,9 @@ const StudioAssistant: React.FC<StudioAssistantProps> = ({
           role: "bot",
           text: plan.reply,
           quickReplies: plan.quickReplies,
-          showConnectAi: plan.suggestConnectGemini && !activeAuth,
+          universalPrompt: plan.universalPrompt,
+          externalPrompt:
+            plan.universalPrompt || (plan.suggestConnectGemini ? trimmed : undefined),
           executed: didExecute,
         },
       ]);
@@ -332,29 +313,21 @@ const StudioAssistant: React.FC<StudioAssistantProps> = ({
             <p className="text-sm font-semibold truncate">{t("bot.title")}</p>
             <p className="text-[11px] text-muted-foreground flex items-center gap-1 truncate">
               <ShieldCheck size={11} aria-hidden="true" />
-              {activeInfo
-                ? `${activeInfo.shortName} (BYOK)`
-                : hasOnDeviceAi
-                  ? t("bot.modeOnDevice")
-                  : t("bot.modeLocalNlu")}
+              {hasOnDeviceAi ? t("bot.modeOnDevice") : t("bot.modeLocalNlu")}
             </p>
           </div>
         </div>
         <div className="flex items-center gap-1 shrink-0">
           <Button
             type="button"
-            variant={activeInfo ? "secondary" : "outline"}
+            variant={aiLauncherOpen ? "secondary" : "outline"}
             size="sm"
             className="h-9 px-2.5 text-[11px] gap-1"
-            onClick={() => setAiPanelOpen((v) => !v)}
-            title="Connect Gemini, ChatGPT, Claude, Qwen, DeepSeek, or OpenRouter"
+            onClick={() => setAiLauncherOpen((v) => !v)}
+            title="Open your logged-in AI account (Gemini, ChatGPT, Claude, Qwen, DeepSeek, Meta AI, Grok)"
           >
-            <KeyRound
-              size={13}
-              className={activeInfo ? "text-emerald-500" : ""}
-              aria-hidden="true"
-            />
-            <span>{activeInfo ? activeInfo.shortName : "Connect AI"}</span>
+            <ExternalLink size={12} aria-hidden="true" />
+            <span>Open AI</span>
           </Button>
           <Button
             type="button"
@@ -369,79 +342,28 @@ const StudioAssistant: React.FC<StudioAssistantProps> = ({
         </div>
       </div>
 
-      {aiPanelOpen && (
-        <div className="p-3 border-b bg-muted/40 space-y-2.5 text-xs">
-          <div className="flex flex-wrap gap-1">
-            {AI_PROVIDERS.map((p) => {
-              const hasKey = getProviderApiKey(p.id).length > 8;
-              return (
-                <button
-                  key={p.id}
-                  type="button"
-                  onClick={() => handleSelectProvider(p.id)}
-                  className={`px-2 py-1 rounded-md border text-[11px] font-medium transition-colors ${
-                    selectedProvider === p.id
-                      ? "bg-primary text-primary-foreground border-primary"
-                      : "bg-background hover:bg-muted"
-                  }`}
-                >
-                  {p.shortName}
-                  {hasKey ? " •" : ""}
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="flex items-center justify-between gap-2">
-            <span className="font-semibold truncate">{selectedInfo.name}</span>
-            <a
-              href={selectedInfo.keyUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 text-primary hover:underline shrink-0"
-            >
-              Get key
-              <ExternalLink size={11} aria-hidden="true" />
-            </a>
-          </div>
-
-          <p className="text-[11px] text-muted-foreground">
-            {selectedInfo.note}. Stored only in your browser.
+      {aiLauncherOpen && (
+        <div className="p-3 border-b bg-muted/40 space-y-2 text-xs">
+          <p className="font-semibold">
+            Continue in your AI account (no API key needed)
           </p>
-
-          <div className="flex gap-1.5">
-            <Input
-              type="password"
-              value={keyInput}
-              onChange={(e) => setKeyInput(e.target.value)}
-              placeholder={selectedInfo.placeholder}
-              className="h-9 text-xs"
-              aria-label={`${selectedInfo.shortName} API Key`}
-            />
-            <Button
-              type="button"
-              size="sm"
-              className="h-9 px-3 shrink-0"
-              disabled={verifyingKey || !keyInput.trim()}
-              onClick={handleSaveProviderKey}
-            >
-              {verifyingKey ? (
-                <Loader2 size={13} className="animate-spin" aria-hidden="true" />
-              ) : (
-                "Save"
-              )}
-            </Button>
-            {getProviderApiKey(selectedProvider).length > 8 && (
+          <p className="text-[11px] text-muted-foreground">
+            Copies your active image to clipboard and opens your chosen AI window so you can paste &amp; edit directly.
+          </p>
+          <div className="flex flex-wrap gap-1.5">
+            {EXTERNAL_AI_PLATFORMS.map((target) => (
               <Button
+                key={target.id}
                 type="button"
                 size="sm"
-                variant="ghost"
-                className="h-9 px-2 text-destructive shrink-0"
-                onClick={handleDisconnectProvider}
+                variant="outline"
+                className="h-8 text-[11px] gap-1 px-2.5"
+                onClick={() => openExternalAiWindow(target)}
               >
-                Off
+                <ExternalLink size={11} aria-hidden="true" />
+                {target.name}
               </Button>
-            )}
+            ))}
           </div>
         </div>
       )}
@@ -473,17 +395,37 @@ const StudioAssistant: React.FC<StudioAssistantProps> = ({
               {m.text}
             </div>
 
-            {m.showConnectAi && (
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                className="min-h-9 text-xs gap-1.5"
-                onClick={() => setAiPanelOpen(true)}
-              >
-                <KeyRound size={13} aria-hidden="true" />
-                Connect Gemini / ChatGPT / Claude / Qwen / DeepSeek
-              </Button>
+            {m.universalPrompt && (
+              <div className="flex flex-wrap gap-1.5">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  className="min-h-8 text-[11px] gap-1"
+                  onClick={() => copyUniversalPrompt(m.universalPrompt!)}
+                >
+                  <Copy size={11} aria-hidden="true" />
+                  Copy Universal Prompt
+                </Button>
+              </div>
+            )}
+
+            {m.externalPrompt && (
+              <div className="flex flex-wrap gap-1.5">
+                {EXTERNAL_AI_PLATFORMS.map((target) => (
+                  <Button
+                    key={target.id}
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="min-h-8 text-[11px] gap-1 px-2"
+                    onClick={() => openExternalAiWindow(target, m.externalPrompt)}
+                  >
+                    <ExternalLink size={10} aria-hidden="true" />
+                    {target.name}
+                  </Button>
+                ))}
+              </div>
             )}
 
             {m.showFileActions && (
@@ -548,13 +490,35 @@ const StudioAssistant: React.FC<StudioAssistantProps> = ({
         )}
       </div>
 
+      {/* Slash-Command Autocomplete */}
+      {slashMatches.length > 0 && (
+        <div className="border-t bg-muted/60 px-2.5 py-2 space-y-1 max-h-40 overflow-y-auto">
+          {slashMatches.map((cmd) => (
+            <button
+              key={cmd.command}
+              type="button"
+              onClick={() => sendPrompt(cmd.command)}
+              className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-background flex items-center justify-between gap-2 text-xs transition-colors"
+            >
+              <span className="font-mono font-semibold text-primary flex items-center gap-1 shrink-0">
+                <Slash size={11} aria-hidden="true" />
+                {cmd.command.slice(1)}
+              </span>
+              <span className="text-[11px] text-muted-foreground truncate">
+                {cmd.shortDesc}
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+
       <div className="p-2.5 border-t flex items-center gap-2">
         <Input
           value={input}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={handleKeyDown}
           disabled={busy}
-          placeholder={t("bot.placeholder")}
+          placeholder="Type /studioquality, /identitylock, /upscale..."
           aria-label={t("bot.placeholder")}
           className="h-11 text-xs"
         />

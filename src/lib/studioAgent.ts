@@ -3,12 +3,7 @@ import { restoreImageFile, type RestoreOptions } from "@/lib/restore";
 import { processDocumentScan } from "@/lib/docScanner";
 import { isOnDeviceAiSupported } from "@/lib/aiNaming";
 import { translateText } from "@/lib/translator";
-import {
-  editImageWithProvider,
-  getActiveProviderAuth,
-  planWithProvider,
-  type AiProviderId,
-} from "@/lib/aiProviders";
+import { parseSlashCommands } from "@/lib/aiCommands";
 import type { ProcessingOptions } from "@/types";
 
 export type CropAspectPreset = "square" | "portrait" | "landscape" | "story";
@@ -27,8 +22,10 @@ export interface StudioAgentPlan {
   smartCrop?: CropAspectPreset;
   enhance?: RestoreOptions;
   scanDoc?: boolean;
-  /** True when generative AI (Nano Banana) would enhance the result */
+  /** True when generative AI (Open AI window) would enhance the result */
   suggestConnectGemini?: boolean;
+  /** Expanded universal prompt for external AI platforms */
+  universalPrompt?: string;
   /** Step 2: Compression / format settings to apply */
   optionsPatch?: Partial<ProcessingOptions>;
   /** Step 3: Automatically run compression/conversion pipeline */
@@ -131,20 +128,6 @@ export async function enhanceFiles(
   opts: RestoreOptions
 ): Promise<File[]> {
   return Promise.all(files.map((file) => restoreImageFile(file, opts)));
-}
-
-/**
- * Runs generative image editing (Gemini Nano Banana or OpenAI GPT Image) across files.
- */
-export async function runGenerativeEditOnFiles(
-  files: File[],
-  instruction: string,
-  provider: AiProviderId,
-  apiKey: string
-): Promise<File[]> {
-  return Promise.all(
-    files.map((file) => editImageWithProvider(provider, file, instruction, apiKey))
-  );
 }
 
 /**
@@ -460,25 +443,21 @@ export async function planStudioTask(
     imageCount: number;
     convertedCount: number;
     language?: string;
-    firstFile?: File;
   }
 ): Promise<StudioAgentPlan> {
   const userLang = context.language || "en";
-  const englishPrompt = await translateText(prompt, "auto", "en");
 
-  // Tier 1: User's connected AI provider (Gemini, ChatGPT, Claude, Qwen, DeepSeek, OpenRouter)
-  const auth = getActiveProviderAuth();
-  if (auth && context.imageCount > 0) {
-    const aiPlan = await planWithProvider(
-      auth.provider,
-      englishPrompt,
-      context,
-      auth.apiKey
-    );
-    if (aiPlan) {
-      return localizePlan(aiPlan, userLang);
-    }
+  // 0. Trending slash commands (/studioquality, /identitylock, /upscale, /cleanup, etc.)
+  const slash = parseSlashCommands(prompt, context.imageCount);
+  if (slash) {
+    const localized = await localizePlan(slash.mergedPlan, userLang);
+    return {
+      ...localized,
+      universalPrompt: slash.combinedUniversalPrompt,
+    };
   }
+
+  const englishPrompt = await translateText(prompt, "auto", "en");
 
   const fallback = deterministicPlan(
     englishPrompt,
@@ -486,10 +465,9 @@ export async function planStudioTask(
     context.convertedCount
   );
 
-  // If user asked for generative editing without a connected image-capable key,
-  // still run local fallback and suggest connecting an AI key.
+  // If user asked for generative editing (bg removal / glare / torn repair),
+  // run local fallback AND offer 1-click handoff to their own AI window (no API key needed).
   if (
-    !auth &&
     context.imageCount > 0 &&
     /(background|glare|remove|inpaint|bokeh|studio|torn|scratch)/i.test(englishPrompt)
   ) {

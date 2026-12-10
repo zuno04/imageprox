@@ -51,6 +51,7 @@ import {
 } from "./lib/lifetimeStats";
 import { createSampleStudioPhoto } from "./lib/sampleImage";
 import { applyPreset, DEFAULT_OPTIONS } from "./lib/presets";
+import { AI_SLASH_COMMANDS } from "./lib/aiCommands";
 import {
   loadOrganism,
   recordOrganismExperience,
@@ -461,6 +462,16 @@ function App() {
         icon: <Bot size={15} aria-hidden="true" />,
         run: () => setAssistantOpen(true),
       },
+      ...AI_SLASH_COMMANDS.map((cmd) => ({
+        id: `slash-${cmd.command.slice(1)}`,
+        label: `${cmd.command} — ${cmd.title}`,
+        category: "AI Commands",
+        icon: <Sparkles size={15} aria-hidden="true" />,
+        run: () => {
+          setAssistantOpen(true);
+          setExternalAiPrompt(cmd.command);
+        },
+      })),
       ...(["web", "email", "social-media", "thumbnail", "print"] as PresetType[]).map(
         (preset) => ({
           id: `preset-${preset}`,
