@@ -8,6 +8,7 @@
   },
   "footer": {
     "copyright": "ImageProx © {{year}}.",
+    "sendFeedback": "Send Feedback",
     "githubProfile": "GitHub Profile",
     "linkedin": "LinkedIn",
     "portfolio": "Portfolio",
