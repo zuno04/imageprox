@@ -1,4 +1,8 @@
 import type { OutputFormat, ProcessingOptions } from "@/types";
+import {
+  isWebCryptoVaultSupported,
+  purgeLegacyPlaintextSecrets,
+} from "@/lib/secureVault";
 
 export interface OrganismSkill {
   id: string;
@@ -249,15 +253,60 @@ export function getEvolvedOptionsPatch(
   };
 }
 
+export interface OrganismSecurityReport {
+  secureContext: boolean;
+  aesVaultReady: boolean;
+  purgedPlaintextKeys: number;
+  status: "hardened" | "healed" | "degraded";
+}
+
 /**
- * Evaluates the current studio state via the 4-agent Organism Council.
+ * Self-healing security check run by the Living Organism:
+ * - Purges any legacy plaintext API keys/tokens from localStorage.
+ * - Verifies Web Crypto AES-256-GCM vault & secure HTTPS context.
+ */
+export function runOrganismSecurityAudit(): OrganismSecurityReport {
+  const purged = purgeLegacyPlaintextSecrets();
+  const aesVaultReady = isWebCryptoVaultSupported();
+  const secureContext =
+    typeof window === "undefined" ? true : window.isSecureContext !== false;
+
+  const status: OrganismSecurityReport["status"] =
+    !aesVaultReady || !secureContext
+      ? "degraded"
+      : purged > 0
+        ? "healed"
+        : "hardened";
+
+  return {
+    secureContext,
+    aesVaultReady,
+    purgedPlaintextKeys: purged,
+    status,
+  };
+}
+
+/**
+ * Evaluates the current studio state via the 5-agent Organism Council.
  */
 export function evaluateOrganismCouncil(
   genome: OrganismGenome,
   options: ProcessingOptions,
   fileCount: number
 ): CouncilVote[] {
+  const sec = runOrganismSecurityAudit();
   return [
+    {
+      agent: "Security & Vault Sentinel",
+      role: "AES-256-GCM Guard",
+      verdict: sec.status === "degraded" ? "guard" : "approve",
+      message:
+        sec.status === "healed"
+          ? `Auto-healed: purged ${sec.purgedPlaintextKeys} legacy plaintext key(s); AES-256-GCM vault active.`
+          : sec.aesVaultReady && sec.secureContext
+            ? "AES-256-GCM non-extractable IndexedDB key vault & HTTPS context verified."
+            : "Secure context or Web Crypto unavailable — avoid storing sensitive keys.",
+    },
     {
       agent: "Privacy Guardian",
       role: "Zero-Upload Sentinel",

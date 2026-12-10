@@ -51,11 +51,11 @@ import {
 } from "./lib/lifetimeStats";
 import { createSampleStudioPhoto } from "./lib/sampleImage";
 import { applyPreset, DEFAULT_OPTIONS } from "./lib/presets";
-import { AI_SLASH_COMMANDS } from "./lib/aiCommands";
-import { handleAiOAuthCallbackIfPresent } from "./lib/aiOAuth";
+import { AI_SLASH_COMMANDS } from "@/lib/aiCommands";
 import {
   loadOrganism,
   recordOrganismExperience,
+  runOrganismSecurityAudit,
   type OrganismGenome,
 } from "./lib/organism";
 import type {
@@ -115,16 +115,9 @@ function App() {
   const downloadAllRef = useRef<(() => void) | null>(null);
   const toggleViewRef = useRef<(() => void) | null>(null);
 
-  // Complete OAuth PKCE AI login if returning from authorization redirect
+  // Living Organism security self-audit on mount (purges any legacy plaintext secrets)
   useEffect(() => {
-    void handleAiOAuthCallbackIfPresent().then((ok) => {
-      if (ok) {
-        setAssistantOpen(true);
-        toast.success(
-          "AI Account connected! Choose Gemini, ChatGPT, Claude, Qwen, DeepSeek, Grok, or Meta in ProxBot AI."
-        );
-      }
-    });
+    runOrganismSecurityAudit();
   }, []);
 
   // Restore last active workspace from IndexedDB on mount

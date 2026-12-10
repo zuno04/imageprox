@@ -1,0 +1,370 @@
+import type { StudioAgentPlan } from "@/lib/studioAgent";
+import {
+  vaultDeleteSecret,
+  vaultGetSecret,
+  vaultHasSecret,
+  vaultSetSecret,
+} from "@/lib/secureVault";
+
+export type ByokProviderId = "openai" | "claude" | "qwen" | "deepseek" | "grok";
+
+export interface ByokProviderInfo {
+  id: ByokProviderId;
+  name: string;
+  shortName: string;
+  keyUrl: string;
+  placeholder: string;
+  supportsVision: boolean;
+  supportsImageEdit: boolean;
+  defaultModel: string;
+  endpoint: string;
+}
+
+export const BYOK_PROVIDERS: ByokProviderInfo[] = [
+  {
+    id: "openai",
+    name: "OpenAI ChatGPT",
+    shortName: "ChatGPT",
+    keyUrl: "https://platform.openai.com/api-keys",
+    placeholder: "sk-...",
+    supportsVision: true,
+    supportsImageEdit: true,
+    defaultModel: "gpt-4o-mini",
+    endpoint: "https://api.openai.com/v1/chat/completions",
+  },
+  {
+    id: "claude",
+    name: "Anthropic Claude",
+    shortName: "Claude",
+    keyUrl: "https://console.anthropic.com/settings/keys",
+    placeholder: "sk-ant-...",
+    supportsVision: true,
+    supportsImageEdit: false,
+    defaultModel: "claude-3-5-haiku-latest",
+    endpoint: "https://api.anthropic.com/v1/messages",
+  },
+  {
+    id: "qwen",
+    name: "Alibaba Qwen",
+    shortName: "Qwen",
+    keyUrl: "https://dashscope.console.aliyun.com/apiKey",
+    placeholder: "sk-...",
+    supportsVision: true,
+    supportsImageEdit: false,
+    defaultModel: "qwen-vl-plus",
+    endpoint:
+      "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions",
+  },
+  {
+    id: "deepseek",
+    name: "DeepSeek",
+    shortName: "DeepSeek",
+    keyUrl: "https://platform.deepseek.com/api_keys",
+    placeholder: "sk-...",
+    supportsVision: false,
+    supportsImageEdit: false,
+    defaultModel: "deepseek-chat",
+    endpoint: "https://api.deepseek.com/chat/completions",
+  },
+  {
+    id: "grok",
+    name: "xAI Grok",
+    shortName: "Grok",
+    keyUrl: "https://console.x.ai/",
+    placeholder: "xai-...",
+    supportsVision: true,
+    supportsImageEdit: false,
+    defaultModel: "grok-2-vision-1212",
+    endpoint: "https://api.x.ai/v1/chat/completions",
+  },
+];
+
+const ACTIVE_BYOK_PROVIDER_KEY = "imageprox_active_byok_provider";
+
+export function getByokProviderInfo(id: ByokProviderId): ByokProviderInfo {
+  return BYOK_PROVIDERS.find((p) => p.id === id) ?? BYOK_PROVIDERS[0];
+}
+
+export function getActiveByokProviderId(): ByokProviderId | null {
+  try {
+    const raw = localStorage.getItem(ACTIVE_BYOK_PROVIDER_KEY) as ByokProviderId | null;
+    if (raw && BYOK_PROVIDERS.some((p) => p.id === raw) && vaultHasSecret(`byok_${raw}`)) {
+      return raw;
+    }
+    for (const p of BYOK_PROVIDERS) {
+      if (vaultHasSecret(`byok_${p.id}`)) return p.id;
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+export function setActiveByokProviderId(id: ByokProviderId | null): void {
+  try {
+    if (id) localStorage.setItem(ACTIVE_BYOK_PROVIDER_KEY, id);
+    else localStorage.removeItem(ACTIVE_BYOK_PROVIDER_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+export function hasByokKey(id: ByokProviderId): boolean {
+  return vaultHasSecret(`byok_${id}`);
+}
+
+export async function saveEncryptedByokKey(
+  id: ByokProviderId,
+  apiKey: string
+): Promise<boolean> {
+  const ok = await vaultSetSecret(`byok_${id}`, apiKey);
+  if (ok) setActiveByokProviderId(id);
+  return ok;
+}
+
+export function removeEncryptedByokKey(id: ByokProviderId): void {
+  vaultDeleteSecret(`byok_${id}`);
+  if (getActiveByokProviderId() === null) {
+    setActiveByokProviderId(null);
+  }
+}
+
+export async function verifyByokKey(
+  id: ByokProviderId,
+  apiKey: string
+): Promise<boolean> {
+  const key = apiKey.trim();
+  if (key.length < 8) return false;
+
+  try {
+    if (id === "openai") {
+      const res = await fetch("https://api.openai.com/v1/models", {
+        headers: { Authorization: `Bearer ${key}` },
+      });
+      return res.ok;
+    }
+    if (id === "deepseek") {
+      const res = await fetch("https://api.deepseek.com/models", {
+        headers: { Authorization: `Bearer ${key}` },
+      });
+      return res.ok;
+    }
+    if (id === "grok") {
+      const res = await fetch("https://api.x.ai/v1/models", {
+        headers: { Authorization: `Bearer ${key}` },
+      });
+      return res.ok;
+    }
+    if (id === "qwen") {
+      const res = await fetch(
+        "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/models",
+        { headers: { Authorization: `Bearer ${key}` } }
+      );
+      return res.ok;
+    }
+    if (id === "claude") {
+      const res = await fetch("https://api.anthropic.com/v1/models", {
+        headers: {
+          "x-api-key": key,
+          "anthropic-version": "2023-06-01",
+          "anthropic-dangerous-direct-browser-access": "true",
+        },
+      });
+      return res.ok;
+    }
+  } catch {
+    return false;
+  }
+  return false;
+}
+
+async function fileToDataUrl(file: File, maxDim = 768): Promise<string> {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    await new Promise<void>((resolve, reject) => {
+      img.onload = () => resolve();
+      img.onerror = () => reject(new Error("Image load failed"));
+      img.src = url;
+    });
+    const w = img.naturalWidth || img.width;
+    const h = img.naturalHeight || img.height;
+    const scale = Math.min(1, maxDim / Math.max(w, h, 1));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(w * scale));
+    canvas.height = Math.max(1, Math.round(h * scale));
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("Canvas unavailable");
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    const mime = file.type === "image/png" ? "image/png" : "image/jpeg";
+    return canvas.toDataURL(mime, 0.9);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+function parsePlanJson(raw: string, label: string): StudioAgentPlan | null {
+  const match = raw.match(/\{[\s\S]*\}/);
+  if (!match) return null;
+  const parsed = JSON.parse(match[0]) as {
+    reply?: string;
+    nanoBananaPrompt?: string | null;
+    smartCrop?: StudioAgentPlan["smartCrop"] | null;
+    enhance?: StudioAgentPlan["enhance"] | null;
+    scanDoc?: boolean;
+    optionsPatch?: {
+      outputFormat?: "image/webp" | "image/jpeg" | "image/png" | "image/avif" | null;
+      maxSizeMB?: number | null;
+      maxWidthOrHeight?: number | null;
+      keepExif?: boolean | null;
+    };
+    runProcess?: boolean;
+    exportAction?: StudioAgentPlan["exportAction"];
+    needsClarification?: boolean;
+    quickReplies?: string[];
+  };
+
+  const patch: StudioAgentPlan["optionsPatch"] = {};
+  if (parsed.optionsPatch?.outputFormat) patch.outputFormat = parsed.optionsPatch.outputFormat;
+  if (typeof parsed.optionsPatch?.maxSizeMB === "number") {
+    patch.maxSizeMB = parsed.optionsPatch.maxSizeMB;
+  }
+  if (typeof parsed.optionsPatch?.maxWidthOrHeight === "number") {
+    patch.maxWidthOrHeight = parsed.optionsPatch.maxWidthOrHeight;
+  }
+  if (typeof parsed.optionsPatch?.keepExif === "boolean") {
+    patch.keepExif = parsed.optionsPatch.keepExif;
+  }
+
+  return {
+    reply: parsed.reply || `Executed with ${label}.`,
+    nanoBananaPrompt: parsed.nanoBananaPrompt || undefined,
+    smartCrop: parsed.smartCrop ?? undefined,
+    enhance: parsed.enhance ?? undefined,
+    scanDoc: parsed.scanDoc ?? false,
+    optionsPatch: Object.keys(patch).length > 0 ? patch : undefined,
+    runProcess: parsed.runProcess ?? !parsed.needsClarification,
+    exportAction: parsed.exportAction ?? "none",
+    needsClarification: parsed.needsClarification ?? false,
+    quickReplies: parsed.quickReplies,
+  };
+}
+
+export async function planWithActiveByokProvider(
+  prompt: string,
+  context: { imageCount: number; convertedCount: number; firstFile?: File }
+): Promise<StudioAgentPlan | null> {
+  const providerId = getActiveByokProviderId();
+  if (!providerId) return null;
+
+  const key = await vaultGetSecret(`byok_${providerId}`);
+  if (!key) return null;
+
+  const info = getByokProviderInfo(providerId);
+  const plannerPrompt = `You are ProxBot AI inside ImageProx (client-side image optimizer).
+Images loaded: ${context.imageCount}. Processed results: ${context.convertedCount}.
+User request: "${prompt}"
+Return ONLY valid JSON:
+{"reply":"string","nanoBananaPrompt":"string|null","smartCrop":"square"|"portrait"|"landscape"|"story"|null,"enhance":{"autoColor":boolean,"deblur":boolean,"denoise":boolean}|null,"scanDoc":boolean,"optionsPatch":{"outputFormat":"image/webp"|"image/jpeg"|"image/png"|"image/avif"|null,"maxSizeMB":number|null,"maxWidthOrHeight":number|null,"keepExif":boolean|null},"runProcess":boolean,"exportAction":"pdf"|"pptx"|"download"|"none","needsClarification":boolean,"quickReplies":string[]}`;
+
+  try {
+    if (providerId === "claude") {
+      const content: Array<Record<string, unknown>> = [];
+      if (context.firstFile) {
+        const dataUrl = await fileToDataUrl(context.firstFile, 768);
+        const [meta, b64 = ""] = dataUrl.split(",");
+        const mime = /data:([^;]+);/.exec(meta)?.[1] || "image/jpeg";
+        content.push({
+          type: "image",
+          source: { type: "base64", media_type: mime, data: b64 },
+        });
+      }
+      content.push({ type: "text", text: plannerPrompt });
+
+      const res = await fetch(info.endpoint, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-api-key": key,
+          "anthropic-version": "2023-06-01",
+          "anthropic-dangerous-direct-browser-access": "true",
+        },
+        body: JSON.stringify({
+          model: info.defaultModel,
+          max_tokens: 700,
+          messages: [{ role: "user", content }],
+        }),
+      });
+      if (!res.ok) return null;
+      const json = (await res.json()) as {
+        content?: Array<{ type?: string; text?: string }>;
+      };
+      const text = json.content?.find((c) => c.type === "text")?.text;
+      return text ? parsePlanJson(text, info.shortName) : null;
+    }
+
+    const msgContent: Array<Record<string, unknown>> | string =
+      info.supportsVision && context.firstFile
+        ? [
+            { type: "text", text: plannerPrompt },
+            {
+              type: "image_url",
+              image_url: { url: await fileToDataUrl(context.firstFile, 768) },
+            },
+          ]
+        : plannerPrompt;
+
+    const res = await fetch(info.endpoint, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${key}`,
+      },
+      body: JSON.stringify({
+        model: info.defaultModel,
+        temperature: 0.2,
+        messages: [{ role: "user", content: msgContent }],
+      }),
+    });
+    if (!res.ok) return null;
+    const json = (await res.json()) as {
+      choices?: Array<{ message?: { content?: string } }>;
+    };
+    const text = json.choices?.[0]?.message?.content;
+    return text ? parsePlanJson(text, info.shortName) : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function editImageWithOpenAiByok(
+  file: File,
+  instruction: string
+): Promise<File> {
+  const key = await vaultGetSecret("byok_openai");
+  if (!key) throw new Error("OpenAI key not configured");
+
+  const form = new FormData();
+  form.append("model", "gpt-image-1");
+  form.append("image", file);
+  form.append("prompt", instruction);
+
+  const res = await fetch("https://api.openai.com/v1/images/edits", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${key}` },
+    body: form,
+  });
+  if (!res.ok) throw new Error(`OpenAI image edit failed (${res.status})`);
+  const json = (await res.json()) as { data?: Array<{ b64_json?: string }> };
+  const b64 = json.data?.[0]?.b64_json;
+  if (!b64) throw new Error("No edited image returned");
+
+  const binary = atob(b64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  const base = file.name.replace(/\.[^/.]+$/, "");
+  return new File([bytes], `${base}-gpt.png`, {
+    type: "image/png",
+    lastModified: Date.now(),
+  });
+}

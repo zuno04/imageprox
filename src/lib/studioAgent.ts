@@ -5,10 +5,15 @@ import { isOnDeviceAiSupported } from "@/lib/aiNaming";
 import { translateText } from "@/lib/translator";
 import { parseSlashCommands } from "@/lib/aiCommands";
 import {
-  editImageWithConnectedAi,
-  isAiAccountConnected,
-  planWithConnectedAi,
-} from "@/lib/aiOAuth";
+  editImageWithGoogleGemini,
+  isGoogleGeminiConnected,
+  planWithGoogleGemini,
+} from "@/lib/googleGeminiOAuth";
+import {
+  editImageWithOpenAiByok,
+  getActiveByokProviderId,
+  planWithActiveByokProvider,
+} from "@/lib/aiProviders";
 import type { ProcessingOptions } from "@/types";
 
 export type CropAspectPreset = "square" | "portrait" | "landscape" | "story";
@@ -136,14 +141,23 @@ export async function enhanceFiles(
 }
 
 /**
- * Runs generative image editing/restoration via the user's OAuth-connected AI session.
+ * Runs Google Gemini / Nano Banana image editing via the user's Google OAuth session.
  */
-export async function runConnectedAiEditOnFiles(
+export async function runGoogleGeminiImageEdit(
   files: File[],
   instruction: string
 ): Promise<File[]> {
   return Promise.all(
-    files.map((file) => editImageWithConnectedAi(file, instruction))
+    files.map((file) => editImageWithGoogleGemini(file, instruction))
+  );
+}
+
+export async function runOpenAiByokImageEdit(
+  files: File[],
+  instruction: string
+): Promise<File[]> {
+  return Promise.all(
+    files.map((file) => editImageWithOpenAiByok(file, instruction))
   );
 }
 
@@ -464,7 +478,8 @@ export async function planStudioTask(
   }
 ): Promise<StudioAgentPlan> {
   const userLang = context.language || "en";
-  const connected = isAiAccountConnected();
+  const geminiConnected = isGoogleGeminiConnected();
+  const byokProvider = getActiveByokProviderId();
 
   // 0. Trending slash commands (/studioquality, /identitylock, /upscale, /cleanup, etc.)
   const slash = parseSlashCommands(prompt, context.imageCount);
@@ -472,18 +487,29 @@ export async function planStudioTask(
     const localized = await localizePlan(slash.mergedPlan, userLang);
     return {
       ...localized,
-      nanoBananaPrompt: connected ? slash.combinedUniversalPrompt : undefined,
+      nanoBananaPrompt:
+        geminiConnected || byokProvider === "openai"
+          ? slash.combinedUniversalPrompt
+          : undefined,
       universalPrompt: slash.combinedUniversalPrompt,
     };
   }
 
   const englishPrompt = await translateText(prompt, "auto", "en");
 
-  // Tier 1: OAuth-connected in-app AI (Gemini, ChatGPT, Claude, Qwen, DeepSeek, Grok, Meta)
-  if (connected && context.imageCount > 0) {
-    const aiPlan = await planWithConnectedAi(englishPrompt, context);
-    if (aiPlan) {
-      return localizePlan(aiPlan, userLang);
+  // Tier 1a: Direct Google OAuth Gemini connection
+  if (geminiConnected && context.imageCount > 0) {
+    const geminiPlan = await planWithGoogleGemini(englishPrompt, context);
+    if (geminiPlan) {
+      return localizePlan(geminiPlan, userLang);
+    }
+  }
+
+  // Tier 1b: Optional encrypted BYOK provider (ChatGPT, Claude, Qwen, DeepSeek, Grok)
+  if (byokProvider && context.imageCount > 0) {
+    const byokPlan = await planWithActiveByokProvider(englishPrompt, context);
+    if (byokPlan) {
+      return localizePlan(byokPlan, userLang);
     }
   }
 

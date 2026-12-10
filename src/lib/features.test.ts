@@ -16,6 +16,7 @@ import {
   evaluateOrganismCouncil,
   recordOrganismExperience,
   resetOrganism,
+  runOrganismSecurityAudit,
 } from "./organism";
 import { DEFAULT_OPTIONS } from "./presets";
 
@@ -152,7 +153,12 @@ describe("organism", () => {
     expect(g2.generation).toBeGreaterThanOrEqual(2);
 
     const votes = evaluateOrganismCouncil(g2, DEFAULT_OPTIONS, 2);
-    expect(votes).toHaveLength(4);
+    expect(votes).toHaveLength(5);
+
+    localStorage.setItem("imageprox_gemini_api_key", "legacy-plaintext");
+    const audit = runOrganismSecurityAudit();
+    expect(audit.purgedPlaintextKeys).toBe(1);
+    expect(localStorage.getItem("imageprox_gemini_api_key")).toBeNull();
   });
 });
 

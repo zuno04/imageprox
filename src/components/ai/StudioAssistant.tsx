@@ -13,8 +13,6 @@ import {
   ExternalLink,
   Copy,
   Slash,
-  LogIn,
-  LogOut,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -24,22 +22,31 @@ import {
   smartCropFiles,
   enhanceFiles,
   scanDocumentFiles,
-  runConnectedAiEditOnFiles,
+  runGoogleGeminiImageEdit,
+  runOpenAiByokImageEdit,
 } from "@/lib/studioAgent";
+import {
+  disconnectGoogleGemini,
+  getGoogleClientId,
+  isGoogleGeminiConnected,
+  signInWithGoogleForGemini,
+} from "@/lib/googleGeminiOAuth";
+import {
+  BYOK_PROVIDERS,
+  getActiveByokProviderId,
+  getByokProviderInfo,
+  hasByokKey,
+  removeEncryptedByokKey,
+  saveEncryptedByokKey,
+  setActiveByokProviderId,
+  verifyByokKey,
+  type ByokProviderId,
+} from "@/lib/aiProviders";
 import {
   AI_SLASH_COMMANDS,
   EXTERNAL_AI_PLATFORMS,
   type ExternalAiPlatform,
 } from "@/lib/aiCommands";
-import {
-  CONNECTED_AI_MODELS,
-  disconnectAiAccount,
-  getSelectedAiModelId,
-  isAiAccountConnected,
-  setSelectedAiModelId,
-  startAiOAuthLogin,
-  type ConnectedModelId,
-} from "@/lib/aiOAuth";
 import { copyImageFileToClipboard } from "@/lib/share";
 import { exportImagesToPdf } from "@/lib/pdfExport";
 import { exportImagesToPptx } from "@/lib/pptxExport";
@@ -94,12 +101,20 @@ const StudioAssistant: React.FC<StudioAssistantProps> = ({
   const [busy, setBusy] = useState(false);
   const [aiLauncherOpen, setAiLauncherOpen] = useState(false);
   const [lastPrompt, setLastPrompt] = useState("");
-  const [oauthConnected, setOauthConnected] = useState(() =>
-    isAiAccountConnected()
+  const [geminiConnected, setGeminiConnected] = useState(() =>
+    isGoogleGeminiConnected()
   );
-  const [selectedModel, setSelectedModel] = useState<ConnectedModelId>(() =>
-    getSelectedAiModelId()
+  const [connectingGemini, setConnectingGemini] = useState(false);
+  const [byokOpen, setByokOpen] = useState(false);
+  const [byokProvider, setByokProvider] = useState<ByokProviderId>(
+    () => getActiveByokProviderId() ?? "openai"
   );
+  const [activeByok, setActiveByok] = useState<ByokProviderId | null>(() =>
+    getActiveByokProviderId()
+  );
+  const [byokKeyInput, setByokKeyInput] = useState("");
+  const [verifyingByok, setVerifyingByok] = useState(false);
+  const hasGoogleClientId = Boolean(getGoogleClientId());
 
   const [messages, setMessages] = useState<Message[]>(() => {
     const evolvedChips = loadOrganism()
@@ -129,13 +144,6 @@ const StudioAssistant: React.FC<StudioAssistantProps> = ({
   const sendPromptRef = useRef<(text: string) => Promise<void>>(async () => {});
   const hasOnDeviceAi = isOnDeviceAiSupported();
 
-  useEffect(() => {
-    if (open) {
-      setOauthConnected(isAiAccountConnected());
-      setSelectedModel(getSelectedAiModelId());
-    }
-  }, [open]);
-
   const slashMatches = useMemo(() => {
     const trimmed = input.trimStart();
     if (!trimmed.startsWith("/")) return [];
@@ -164,10 +172,6 @@ const StudioAssistant: React.FC<StudioAssistantProps> = ({
   }, [open, externalPrompt, onClearExternalPrompt]);
 
   if (!open) return null;
-
-  const activeModelInfo =
-    CONNECTED_AI_MODELS.find((m) => m.id === selectedModel) ??
-    CONNECTED_AI_MODELS[0];
 
   const openExternalAiWindow = async (
     target: ExternalAiPlatform,
@@ -255,15 +259,31 @@ const StudioAssistant: React.FC<StudioAssistantProps> = ({
           workingFiles = await smartCropFiles(workingFiles, plan.smartCrop);
           edited = true;
         }
-        if (plan.nanoBananaPrompt && isAiAccountConnected()) {
+        if (plan.nanoBananaPrompt && isGoogleGeminiConnected()) {
           try {
-            workingFiles = await runConnectedAiEditOnFiles(
+            workingFiles = await runGoogleGeminiImageEdit(
               workingFiles,
               plan.nanoBananaPrompt
             );
             edited = true;
           } catch {
-            // Fall back to local Canvas DSP if generative model fails
+            workingFiles = await enhanceFiles(
+              workingFiles,
+              plan.enhance ?? { autoColor: true, deblur: true, denoise: true }
+            );
+            edited = true;
+          }
+        } else if (
+          plan.nanoBananaPrompt &&
+          getActiveByokProviderId() === "openai"
+        ) {
+          try {
+            workingFiles = await runOpenAiByokImageEdit(
+              workingFiles,
+              plan.nanoBananaPrompt
+            );
+            edited = true;
+          } catch {
             workingFiles = await enhanceFiles(
               workingFiles,
               plan.enhance ?? { autoColor: true, deblur: true, denoise: true }
@@ -317,9 +337,7 @@ const StudioAssistant: React.FC<StudioAssistantProps> = ({
           quickReplies: plan.quickReplies,
           universalPrompt: plan.universalPrompt,
           externalPrompt:
-            !oauthConnected && (plan.universalPrompt || plan.suggestConnectGemini)
-              ? plan.universalPrompt || trimmed
-              : undefined,
+            plan.universalPrompt || (plan.suggestConnectGemini ? trimmed : undefined),
           executed: didExecute,
         },
       ]);
@@ -361,30 +379,38 @@ const StudioAssistant: React.FC<StudioAssistantProps> = ({
             <p className="text-sm font-semibold truncate">{t("bot.title")}</p>
             <p className="text-[11px] text-muted-foreground flex items-center gap-1 truncate">
               <ShieldCheck size={11} aria-hidden="true" />
-              {oauthConnected
-                ? `${activeModelInfo.label} (OAuth Connected)`
-                : hasOnDeviceAi
-                  ? t("bot.modeOnDevice")
-                  : t("bot.modeLocalNlu")}
+              {geminiConnected
+                ? "Google Gemini Connected"
+                : activeByok
+                  ? `${getByokProviderInfo(activeByok).shortName} (Encrypted Vault)`
+                  : hasOnDeviceAi
+                    ? t("bot.modeOnDevice")
+                    : t("bot.modeLocalNlu")}
             </p>
           </div>
         </div>
         <div className="flex items-center gap-1 shrink-0">
           <Button
             type="button"
-            variant={oauthConnected ? "secondary" : "outline"}
+            variant={geminiConnected ? "secondary" : "outline"}
             size="sm"
             className="h-9 px-2.5 text-[11px] gap-1.5"
             onClick={() => setAiLauncherOpen((v) => !v)}
-            title="Connect AI Account (OAuth) or select Gemini, ChatGPT, Claude, Qwen, DeepSeek, Grok, Meta"
+            title="Connect your Google Gemini account or open AI apps"
           >
             <span
               className={`w-2 h-2 rounded-full ${
-                oauthConnected ? "bg-emerald-500" : "bg-amber-400"
+                geminiConnected || activeByok ? "bg-emerald-500" : "bg-amber-400"
               }`}
               aria-hidden="true"
             />
-            <span>{oauthConnected ? activeModelInfo.label : "Connect AI"}</span>
+            <span>
+              {geminiConnected
+                ? "Gemini"
+                : activeByok
+                  ? getByokProviderInfo(activeByok).shortName
+                  : "Connect AI"}
+            </span>
           </Button>
           <Button
             type="button"
@@ -401,106 +427,188 @@ const StudioAssistant: React.FC<StudioAssistantProps> = ({
 
       {aiLauncherOpen && (
         <div className="p-3 border-b bg-muted/40 space-y-2.5 text-xs">
-          {oauthConnected ? (
-            <>
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-semibold text-emerald-600 dark:text-emerald-400">
-                  In-App AI Connected (OAuth)
-                </span>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  className="h-7 px-2 text-[11px] text-destructive gap-1"
-                  onClick={() => {
-                    disconnectAiAccount();
-                    setOauthConnected(false);
-                    toast.info("Disconnected AI account.");
-                  }}
-                >
-                  <LogOut size={11} aria-hidden="true" />
-                  Disconnect
-                </Button>
-              </div>
-              <p className="text-[11px] text-muted-foreground">
-                Active AI brain for ProxBot NLU &amp; Studio:
-              </p>
-              <div className="flex flex-wrap gap-1.5">
-                {CONNECTED_AI_MODELS.map((m) => (
-                  <button
-                    key={m.id}
-                    type="button"
-                    onClick={() => {
-                      setSelectedModel(m.id);
-                      setSelectedAiModelId(m.id);
-                      toast.success(`ProxBot switched to ${m.label}`);
-                    }}
-                    className={`px-2.5 py-1 rounded-md border text-[11px] font-medium transition-colors ${
-                      selectedModel === m.id
-                        ? "bg-primary text-primary-foreground border-primary"
-                        : "bg-background hover:bg-muted"
-                    }`}
-                  >
-                    {m.label}
-                  </button>
-                ))}
-              </div>
-            </>
-          ) : (
-            <>
-              <p className="font-semibold">
-                Select AI Brain for ProxBot NLU (No API key)
-              </p>
-              <div className="flex flex-wrap gap-1.5">
-                {CONNECTED_AI_MODELS.map((m) => (
-                  <button
-                    key={m.id}
-                    type="button"
-                    onClick={() => {
-                      setSelectedModel(m.id);
-                      setSelectedAiModelId(m.id);
-                    }}
-                    className={`px-2.5 py-1 rounded-md border text-[11px] font-medium transition-colors ${
-                      selectedModel === m.id
-                        ? "bg-primary text-primary-foreground border-primary"
-                        : "bg-background hover:bg-muted"
-                    }`}
-                  >
-                    {m.label}
-                  </button>
-                ))}
-              </div>
+          {geminiConnected ? (
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-semibold text-emerald-600 dark:text-emerald-400">
+                Google Gemini Linked (OAuth)
+              </span>
               <Button
                 type="button"
                 size="sm"
-                className="w-full min-h-9 gap-1.5"
-                onClick={() => void startAiOAuthLogin()}
+                variant="ghost"
+                className="h-7 px-2 text-[11px] text-destructive"
+                onClick={() => {
+                  disconnectGoogleGemini();
+                  setGeminiConnected(false);
+                  toast.info("Disconnected Google Gemini.");
+                }}
               >
-                <LogIn size={14} aria-hidden="true" />
-                Connect {activeModelInfo.label} via OAuth (No API Key)
+                Disconnect
               </Button>
-              <div className="pt-1.5 border-t space-y-1.5">
-                <p className="text-[10px] text-muted-foreground">
-                  Or open in external tab (copies image to clipboard):
+            </div>
+          ) : (
+            <div className="space-y-1.5">
+              <p className="font-semibold">Connect directly to Google Gemini</p>
+              {hasGoogleClientId ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  className="w-full min-h-9 gap-1.5"
+                  disabled={connectingGemini}
+                  onClick={async () => {
+                    setConnectingGemini(true);
+                    try {
+                      await signInWithGoogleForGemini();
+                      setGeminiConnected(true);
+                      setAiLauncherOpen(false);
+                      toast.success("Google Gemini connected to ProxBot AI!");
+                    } catch {
+                      toast.error("Google sign-in was cancelled or failed.");
+                    } finally {
+                      setConnectingGemini(false);
+                    }
+                  }}
+                >
+                  {connectingGemini ? (
+                    <Loader2 size={14} className="animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Sparkles size={14} aria-hidden="true" />
+                  )}
+                  Sign in with Google (Link Gemini)
+                </Button>
+              ) : (
+                <p className="text-[11px] text-muted-foreground">
+                  Using built-in Chrome Gemini Nano + Local NLU. (Set{" "}
+                  <code>VITE_GOOGLE_CLIENT_ID</code> to enable Google OAuth sign-in.)
+                </p>
+              )}
+            </div>
+          )}
+
+          <div className="pt-1.5 border-t space-y-1.5">
+            <button
+              type="button"
+              onClick={() => setByokOpen((v) => !v)}
+              className="text-[11px] font-medium text-primary hover:underline"
+            >
+              {byokOpen
+                ? "Hide Own API Key (AES-256-GCM)"
+                : "Other AIs: Use Your Own API Key (Encrypted)"}
+            </button>
+
+            {byokOpen && (
+              <div className="space-y-2 pt-1">
+                <p className="text-[10px] text-muted-foreground leading-snug">
+                  Encrypted locally with Web Crypto AES-256-GCM (non-extractable key). No server; you bear sole responsibility for your API key &amp; usage.
                 </p>
                 <div className="flex flex-wrap gap-1">
-                  {EXTERNAL_AI_PLATFORMS.map((target) => (
-                    <Button
-                      key={target.id}
+                  {BYOK_PROVIDERS.map((p) => (
+                    <button
+                      key={p.id}
                       type="button"
-                      size="sm"
-                      variant="outline"
-                      className="h-7 text-[10px] gap-1 px-2"
-                      onClick={() => openExternalAiWindow(target)}
+                      onClick={() => {
+                        setByokProvider(p.id);
+                        setByokKeyInput("");
+                        if (hasByokKey(p.id)) {
+                          setActiveByokProviderId(p.id);
+                          setActiveByok(p.id);
+                        }
+                      }}
+                      className={`px-2 py-1 rounded border text-[10px] font-medium ${
+                        byokProvider === p.id
+                          ? "bg-primary text-primary-foreground border-primary"
+                          : "bg-background hover:bg-muted"
+                      }`}
                     >
-                      <ExternalLink size={10} aria-hidden="true" />
-                      {target.name}
-                    </Button>
+                      {p.shortName}
+                      {hasByokKey(p.id) ? " •" : ""}
+                    </button>
                   ))}
                 </div>
+                <div className="flex gap-1.5">
+                  <Input
+                    type="password"
+                    value={byokKeyInput}
+                    onChange={(e) => setByokKeyInput(e.target.value)}
+                    placeholder={getByokProviderInfo(byokProvider).placeholder}
+                    className="h-8 text-xs"
+                    aria-label={`${getByokProviderInfo(byokProvider).shortName} API Key`}
+                  />
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="h-8 px-2.5 text-[11px]"
+                    disabled={verifyingByok || !byokKeyInput.trim()}
+                    onClick={async () => {
+                      const raw = byokKeyInput.trim();
+                      setVerifyingByok(true);
+                      try {
+                        const ok = await verifyByokKey(byokProvider, raw);
+                        if (!ok) {
+                          toast.error("Key verification failed.");
+                          return;
+                        }
+                        const saved = await saveEncryptedByokKey(byokProvider, raw);
+                        if (!saved) {
+                          toast.error("Web Crypto vault unavailable.");
+                          return;
+                        }
+                        setByokKeyInput("");
+                        setActiveByok(byokProvider);
+                        toast.success(
+                          `${getByokProviderInfo(byokProvider).shortName} key encrypted (AES-256-GCM).`
+                        );
+                      } finally {
+                        setVerifyingByok(false);
+                      }
+                    }}
+                  >
+                    {verifyingByok ? (
+                      <Loader2 size={12} className="animate-spin" aria-hidden="true" />
+                    ) : (
+                      "Encrypt"
+                    )}
+                  </Button>
+                  {hasByokKey(byokProvider) && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="h-8 px-2 text-[11px] text-destructive"
+                      onClick={() => {
+                        removeEncryptedByokKey(byokProvider);
+                        setActiveByok(getActiveByokProviderId());
+                        toast.info("Encrypted key deleted.");
+                      }}
+                    >
+                      Clear
+                    </Button>
+                  )}
+                </div>
               </div>
-            </>
-          )}
+            )}
+          </div>
+
+          <div className="pt-1.5 border-t space-y-1.5">
+            <p className="text-[10px] text-muted-foreground">
+              Or copy image &amp; open directly in:
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {EXTERNAL_AI_PLATFORMS.map((target) => (
+                <Button
+                  key={target.id}
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-7 text-[10px] gap-1 px-2"
+                  onClick={() => openExternalAiWindow(target)}
+                >
+                  <ExternalLink size={10} aria-hidden="true" />
+                  {target.name}
+                </Button>
+              ))}
+            </div>
+          </div>
         </div>
       )}
 
