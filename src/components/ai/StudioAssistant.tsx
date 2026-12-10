@@ -40,15 +40,13 @@ import {
   removeEncryptedByokKey,
   saveEncryptedByokKey,
   setActiveByokProviderId,
+  synthesizeSkillLabelWithAi,
+  testByokConnection,
   verifyByokKey,
   type ByokProviderId,
+  type ByokTestResult,
 } from "@/lib/aiProviders";
-import {
-  AI_SLASH_COMMANDS,
-  EXTERNAL_AI_PLATFORMS,
-  type ExternalAiPlatform,
-} from "@/lib/aiCommands";
-import { copyImageFileToClipboard } from "@/lib/share";
+import { AI_SLASH_COMMANDS } from "@/lib/aiCommands";
 import { exportImagesToPdf } from "@/lib/pdfExport";
 import { exportImagesToPptx } from "@/lib/pptxExport";
 import { assimilateOrganismSkill, loadOrganism } from "@/lib/organism";
@@ -72,6 +70,7 @@ interface StudioAssistantProps {
   files: File[];
   convertedImages: ConvertedImage[];
   onReplaceFiles: (files: File[]) => void;
+  onDeliverRestoredFiles?: (files: File[]) => Promise<void> | void;
   onApplyOptions: (patch: Partial<ProcessingOptions>) => void;
   onScheduleProcess: () => void;
   onTriggerDownload: () => void;
@@ -88,6 +87,7 @@ const StudioAssistant: React.FC<StudioAssistantProps> = ({
   files,
   convertedImages,
   onReplaceFiles,
+  onDeliverRestoredFiles,
   onApplyOptions,
   onScheduleProcess,
   onTriggerDownload,
@@ -101,12 +101,12 @@ const StudioAssistant: React.FC<StudioAssistantProps> = ({
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [aiLauncherOpen, setAiLauncherOpen] = useState(false);
-  const [lastPrompt, setLastPrompt] = useState("");
   const [geminiConnected, setGeminiConnected] = useState(() =>
     isGoogleGeminiConnected()
   );
   const [connectingGemini, setConnectingGemini] = useState(false);
-  const [byokOpen, setByokOpen] = useState(false);
+  const hasGoogleClientId = Boolean(getGoogleClientId());
+  const [byokOpen, setByokOpen] = useState(!hasGoogleClientId);
   const [byokProvider, setByokProvider] = useState<ByokProviderId>(
     () => getActiveByokProviderId() ?? "gemini"
   );
@@ -116,7 +116,8 @@ const StudioAssistant: React.FC<StudioAssistantProps> = ({
   const [byokKeyInput, setByokKeyInput] = useState("");
   const [byokConfirmed, setByokConfirmed] = useState(false);
   const [verifyingByok, setVerifyingByok] = useState(false);
-  const hasGoogleClientId = Boolean(getGoogleClientId());
+  const [testingByok, setTestingByok] = useState(false);
+  const [testResult, setTestResult] = useState<ByokTestResult | null>(null);
 
   const [messages, setMessages] = useState<Message[]>(() => {
     const evolvedChips = loadOrganism()
@@ -175,33 +176,6 @@ const StudioAssistant: React.FC<StudioAssistantProps> = ({
 
   if (!open) return null;
 
-  const openExternalAiWindow = async (
-    target: ExternalAiPlatform,
-    promptOverride?: string
-  ) => {
-    const promptToUse = (promptOverride ?? lastPrompt) || input.trim();
-    if (files[0]) {
-      const copied = await copyImageFileToClipboard(files[0]);
-      if (copied) {
-        toast.success(
-          `Image copied! Paste (Ctrl+V) in ${target.name} to edit.`
-        );
-      } else {
-        toast.info(`Opening ${target.name} — attach your image there.`);
-      }
-    } else if (promptToUse && navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(promptToUse).catch(() => {});
-      toast.info(`Opening ${target.name} in a new window...`);
-    }
-
-    const url = target.buildUrl(promptToUse);
-    window.open(
-      url,
-      "_blank",
-      "noopener,noreferrer,width=1024,height=760"
-    );
-  };
-
   const copyUniversalPrompt = async (text: string) => {
     try {
       await navigator.clipboard.writeText(text);
@@ -217,7 +191,6 @@ const StudioAssistant: React.FC<StudioAssistantProps> = ({
     const trimmed = text.trim();
     if (!trimmed || busy) return;
 
-    setLastPrompt(trimmed);
     const userMsg: Message = {
       id: `u-${Date.now()}`,
       role: "user",
@@ -251,6 +224,7 @@ const StudioAssistant: React.FC<StudioAssistantProps> = ({
 
       let workingFiles = files;
       let edited = false;
+      let genAiNote: string | null = null;
 
       if (workingFiles.length > 0) {
         if (plan.scanDoc) {
@@ -268,7 +242,9 @@ const StudioAssistant: React.FC<StudioAssistantProps> = ({
               plan.nanoBananaPrompt
             );
             edited = true;
-          } catch {
+          } catch (err) {
+            genAiNote =
+              err instanceof Error ? err.message : "Gemini image edit failed";
             workingFiles = await enhanceFiles(
               workingFiles,
               plan.enhance ?? { autoColor: true, deblur: true, denoise: true }
@@ -280,12 +256,16 @@ const StudioAssistant: React.FC<StudioAssistantProps> = ({
           getActiveByokProviderId() === "gemini"
         ) {
           try {
+            toast.info("Restoring image with Gemini Nano Banana...");
             workingFiles = await runGeminiByokImageEdit(
               workingFiles,
               plan.nanoBananaPrompt
             );
             edited = true;
-          } catch {
+            toast.success("Image restored & rendered by Gemini Nano Banana!");
+          } catch (err) {
+            genAiNote =
+              err instanceof Error ? err.message : "Nano Banana edit failed";
             workingFiles = await enhanceFiles(
               workingFiles,
               plan.enhance ?? { autoColor: true, deblur: true, denoise: true }
@@ -297,12 +277,16 @@ const StudioAssistant: React.FC<StudioAssistantProps> = ({
           getActiveByokProviderId() === "openai"
         ) {
           try {
+            toast.info("Editing image with OpenAI GPT Image...");
             workingFiles = await runOpenAiByokImageEdit(
               workingFiles,
               plan.nanoBananaPrompt
             );
             edited = true;
-          } catch {
+            toast.success("Image updated by OpenAI GPT Image!");
+          } catch (err) {
+            genAiNote =
+              err instanceof Error ? err.message : "OpenAI image edit failed";
             workingFiles = await enhanceFiles(
               workingFiles,
               plan.enhance ?? { autoColor: true, deblur: true, denoise: true }
@@ -314,7 +298,14 @@ const StudioAssistant: React.FC<StudioAssistantProps> = ({
           edited = true;
         }
         if (edited) {
-          onReplaceFiles(workingFiles);
+          if (plan.runProcess) {
+            onReplaceFiles(workingFiles);
+          } else if (onDeliverRestoredFiles) {
+            // Pure restoration/editing: keep original source untouched & deliver full-quality restored output
+            await onDeliverRestoredFiles(workingFiles);
+          } else {
+            onReplaceFiles(workingFiles);
+          }
         }
       }
 
@@ -343,20 +334,24 @@ const StudioAssistant: React.FC<StudioAssistantProps> = ({
           (plan.exportAction && plan.exportAction !== "none")
       );
       if (didExecute) {
-        assimilateOrganismSkill(trimmed);
-        onOrganismEvolved?.();
+        void synthesizeSkillLabelWithAi(trimmed).then((aiLabel) => {
+          assimilateOrganismSkill(trimmed, aiLabel ?? undefined);
+          onOrganismEvolved?.();
+        });
       }
+
+      const replyText = genAiNote
+        ? `${plan.reply} (GenAI image note: ${genAiNote} — applied local Canvas restoration as backup.)`
+        : plan.reply;
 
       setMessages((prev) => [
         ...prev,
         {
           id: `b-${Date.now() + 1}`,
           role: "bot",
-          text: plan.reply,
+          text: replyText,
           quickReplies: plan.quickReplies,
           universalPrompt: plan.universalPrompt,
-          externalPrompt:
-            plan.universalPrompt || (plan.suggestConnectGemini ? trimmed : undefined),
           executed: didExecute,
         },
       ]);
@@ -465,54 +460,47 @@ const StudioAssistant: React.FC<StudioAssistantProps> = ({
                 Disconnect
               </Button>
             </div>
-          ) : (
+          ) : hasGoogleClientId ? (
             <div className="space-y-1.5">
               <p className="font-semibold">Connect directly to Google Gemini</p>
-              {hasGoogleClientId ? (
-                <Button
-                  type="button"
-                  size="sm"
-                  className="w-full min-h-9 gap-1.5"
-                  disabled={connectingGemini}
-                  onClick={async () => {
-                    setConnectingGemini(true);
-                    try {
-                      await signInWithGoogleForGemini();
-                      setGeminiConnected(true);
-                      setAiLauncherOpen(false);
-                      toast.success("Google Gemini connected to ProxBot AI!");
-                    } catch {
-                      toast.error("Google sign-in was cancelled or failed.");
-                    } finally {
-                      setConnectingGemini(false);
-                    }
-                  }}
-                >
-                  {connectingGemini ? (
-                    <Loader2 size={14} className="animate-spin" aria-hidden="true" />
-                  ) : (
-                    <Sparkles size={14} aria-hidden="true" />
-                  )}
-                  Sign in with Google (Link Gemini)
-                </Button>
-              ) : (
-                <p className="text-[11px] text-muted-foreground">
-                  Using built-in Chrome Gemini Nano + Local NLU. (Set{" "}
-                  <code>VITE_GOOGLE_CLIENT_ID</code> to enable Google OAuth sign-in.)
-                </p>
-              )}
+              <Button
+                type="button"
+                size="sm"
+                className="w-full min-h-9 gap-1.5"
+                disabled={connectingGemini}
+                onClick={async () => {
+                  setConnectingGemini(true);
+                  try {
+                    await signInWithGoogleForGemini();
+                    setGeminiConnected(true);
+                    setAiLauncherOpen(false);
+                    toast.success("Google Gemini connected to ProxBot AI!");
+                  } catch {
+                    toast.error("Google sign-in was cancelled or failed.");
+                  } finally {
+                    setConnectingGemini(false);
+                  }
+                }}
+              >
+                {connectingGemini ? (
+                  <Loader2 size={14} className="animate-spin" aria-hidden="true" />
+                ) : (
+                  <Sparkles size={14} aria-hidden="true" />
+                )}
+                Sign in with Google (Link Gemini)
+              </Button>
             </div>
-          )}
+          ) : null}
 
-          <div className="pt-1.5 border-t space-y-1.5">
+          <div className={geminiConnected || hasGoogleClientId ? "pt-1.5 border-t space-y-1.5" : "space-y-1.5"}>
             <button
               type="button"
               onClick={() => setByokOpen((v) => !v)}
               className="text-[11px] font-medium text-primary hover:underline"
             >
               {byokOpen
-                ? "Hide Own API Key (AES-256-GCM)"
-                : "Other AIs: Use Your Own API Key (Encrypted)"}
+                ? "Hide API Key Setup (AES-256-GCM)"
+                : "Connect AI via Free / Paid API Key (Encrypted)"}
             </button>
 
             {byokOpen && (
@@ -640,6 +628,7 @@ const StudioAssistant: React.FC<StudioAssistantProps> = ({
                       onClick={() => {
                         removeEncryptedByokKey(byokProvider);
                         setActiveByok(getActiveByokProviderId());
+                        setTestResult(null);
                         toast.info("Encrypted key deleted.");
                       }}
                     >
@@ -647,29 +636,53 @@ const StudioAssistant: React.FC<StudioAssistantProps> = ({
                     </Button>
                   )}
                 </div>
+
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-7 px-2.5 text-[11px] gap-1"
+                    disabled={
+                      testingByok ||
+                      (!byokKeyInput.trim() && !hasByokKey(byokProvider))
+                    }
+                    onClick={async () => {
+                      setTestingByok(true);
+                      setTestResult(null);
+                      try {
+                        const res = await testByokConnection(
+                          byokProvider,
+                          byokKeyInput.trim() || undefined
+                        );
+                        setTestResult(res);
+                      } finally {
+                        setTestingByok(false);
+                      }
+                    }}
+                  >
+                    {testingByok ? (
+                      <Loader2 size={11} className="animate-spin" aria-hidden="true" />
+                    ) : (
+                      <CheckCircle2 size={11} aria-hidden="true" />
+                    )}
+                    Test {getByokProviderInfo(byokProvider).shortName} Connection
+                  </Button>
+                </div>
+
+                {testResult && (
+                  <p
+                    className={`text-[10px] px-2 py-1.5 rounded border ${
+                      testResult.ok
+                        ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-400"
+                        : "bg-destructive/10 border-destructive/30 text-destructive"
+                    }`}
+                  >
+                    {testResult.message}
+                  </p>
+                )}
               </div>
             )}
-          </div>
-
-          <div className="pt-1.5 border-t space-y-1.5">
-            <p className="text-[10px] text-muted-foreground">
-              Or copy image &amp; open directly in:
-            </p>
-            <div className="flex flex-wrap gap-1.5">
-              {EXTERNAL_AI_PLATFORMS.map((target) => (
-                <Button
-                  key={target.id}
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  className="h-7 text-[10px] gap-1 px-2"
-                  onClick={() => openExternalAiWindow(target)}
-                >
-                  <ExternalLink size={10} aria-hidden="true" />
-                  {target.name}
-                </Button>
-              ))}
-            </div>
           </div>
         </div>
       )}
@@ -713,24 +726,6 @@ const StudioAssistant: React.FC<StudioAssistantProps> = ({
                   <Copy size={11} aria-hidden="true" />
                   Copy Universal Prompt
                 </Button>
-              </div>
-            )}
-
-            {m.externalPrompt && (
-              <div className="flex flex-wrap gap-1.5">
-                {EXTERNAL_AI_PLATFORMS.map((target) => (
-                  <Button
-                    key={target.id}
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    className="min-h-8 text-[11px] gap-1 px-2"
-                    onClick={() => openExternalAiWindow(target, m.externalPrompt)}
-                  >
-                    <ExternalLink size={10} aria-hidden="true" />
-                    {target.name}
-                  </Button>
-                ))}
               </div>
             )}
 

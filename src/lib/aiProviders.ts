@@ -192,6 +192,98 @@ export function removeEncryptedByokKey(id: ByokProviderId): void {
   }
 }
 
+export interface ByokTestResult {
+  ok: boolean;
+  message: string;
+}
+
+export async function testByokConnection(
+  id: ByokProviderId,
+  candidateKey?: string
+): Promise<ByokTestResult> {
+  const key = (candidateKey?.trim() || (await vaultGetSecret(`byok_${id}`))).trim();
+  if (key.length < 8) {
+    return { ok: false, message: "No API key provided or saved." };
+  }
+
+  const info = getByokProviderInfo(id);
+  try {
+    if (id === "gemini") {
+      const res = await fetch(
+        `${info.endpoint}?key=${encodeURIComponent(key)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [{ role: "user", parts: [{ text: "Reply with OK" }] }],
+          }),
+        }
+      );
+      if (res.ok) {
+        return {
+          ok: true,
+          message: `Connected to ${info.defaultModel} (NLU + Nano Banana ready).`,
+        };
+      }
+      const errJson = (await res.json().catch(() => ({}))) as {
+        error?: { message?: string };
+      };
+      return {
+        ok: false,
+        message:
+          errJson.error?.message || `Gemini returned HTTP ${res.status}`,
+      };
+    }
+
+    if (id === "claude") {
+      const res = await fetch(info.endpoint, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-api-key": key,
+          "anthropic-version": "2023-06-01",
+          "anthropic-dangerous-direct-browser-access": "true",
+        },
+        body: JSON.stringify({
+          model: info.defaultModel,
+          max_tokens: 16,
+          messages: [{ role: "user", content: "Reply with OK" }],
+        }),
+      });
+      if (res.ok) {
+        return { ok: true, message: `Connected to ${info.defaultModel}.` };
+      }
+      return { ok: false, message: `Claude returned HTTP ${res.status}` };
+    }
+
+    const res = await fetch(info.endpoint, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${key}`,
+      },
+      body: JSON.stringify({
+        model: info.defaultModel,
+        max_tokens: 16,
+        messages: [{ role: "user", content: "Reply with OK" }],
+      }),
+    });
+    if (res.ok) {
+      return { ok: true, message: `Connected to ${info.defaultModel}.` };
+    }
+    return {
+      ok: false,
+      message: `${info.shortName} returned HTTP ${res.status}`,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      message:
+        err instanceof Error ? err.message : "Network/CORS error testing key.",
+    };
+  }
+}
+
 export async function verifyByokKey(
   id: ByokProviderId,
   apiKey: string
@@ -332,41 +424,57 @@ export async function planWithActiveByokProvider(
   if (!key) return null;
 
   const info = getByokProviderInfo(providerId);
-  const plannerPrompt = `You are ProxBot AI inside ImageProx (client-side image optimizer).
+  const plannerPrompt = `You are ProxBot AI inside ImageProx (client-side image optimizer & AI studio).
 Images loaded: ${context.imageCount}. Processed results: ${context.convertedCount}.
 User request: "${prompt}"
-Return ONLY valid JSON:
+
+Rules:
+- ALWAYS execute immediately (set needsClarification: false) whenever the user gives any concrete instruction, style, crop, restoration, or identity-lock prompt.
+- If the user wants to restore, repair, fix damaged/scratched/torn/blurry/dark photos, lock identity, studio quality, relight, clean up, or remove background/glare: set "nanoBananaPrompt" to a rich, detailed image-editing/restoration instruction (preserving exact facial identity), set "enhance": {"autoColor":true,"deblur":true,"denoise":true}, and set "runProcess": true.
+- Return ONLY valid JSON matching:
 {"reply":"string","nanoBananaPrompt":"string|null","smartCrop":"square"|"portrait"|"landscape"|"story"|null,"enhance":{"autoColor":boolean,"deblur":boolean,"denoise":boolean}|null,"scanDoc":boolean,"optionsPatch":{"outputFormat":"image/webp"|"image/jpeg"|"image/png"|"image/avif"|null,"maxSizeMB":number|null,"maxWidthOrHeight":number|null,"keepExif":boolean|null},"runProcess":boolean,"exportAction":"pdf"|"pptx"|"download"|"none","needsClarification":boolean,"quickReplies":string[]}`;
 
   try {
     if (providerId === "gemini") {
-      const parts: Array<Record<string, unknown>> = [{ text: plannerPrompt }];
+      const geminiModels = ["gemini-2.5-flash", "gemini-2.0-flash"];
+      const baseParts: Array<Record<string, unknown>> = [{ text: plannerPrompt }];
       if (context.firstFile) {
-        const dataUrl = await fileToDataUrl(context.firstFile, 768);
-        const [meta, b64 = ""] = dataUrl.split(",");
-        const mime = /data:([^;]+);/.exec(meta)?.[1] || "image/jpeg";
-        parts.push({ inlineData: { mimeType: mime, data: b64 } });
-      }
-      const res = await fetch(
-        `${info.endpoint}?key=${encodeURIComponent(key)}`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            contents: [{ role: "user", parts }],
-            generationConfig: {
-              responseMimeType: "application/json",
-              temperature: 0.2,
-            },
-          }),
+        try {
+          const dataUrl = await fileToDataUrl(context.firstFile, 768);
+          const [meta, b64 = ""] = dataUrl.split(",");
+          const mime = /data:([^;]+);/.exec(meta)?.[1] || "image/jpeg";
+          baseParts.push({ inlineData: { mimeType: mime, data: b64 } });
+        } catch {
+          // Proceed with text-only if preview encoding fails
         }
-      );
-      if (!res.ok) return null;
-      const json = (await res.json()) as {
-        candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-      };
-      const text = json.candidates?.[0]?.content?.parts?.[0]?.text;
-      return text ? parsePlanJson(text, info.shortName) : null;
+      }
+
+      for (const model of geminiModels) {
+        const res = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
+            key
+          )}`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              contents: [{ role: "user", parts: baseParts }],
+              generationConfig: {
+                responseMimeType: "application/json",
+                temperature: 0.2,
+              },
+            }),
+          }
+        );
+        if (!res.ok) continue;
+        const json = (await res.json()) as {
+          candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+        };
+        const text = json.candidates?.[0]?.content?.parts?.[0]?.text;
+        const parsed = text ? parsePlanJson(text, info.shortName) : null;
+        if (parsed) return parsed;
+      }
+      return null;
     }
 
     if (providerId === "claude") {
@@ -449,51 +557,79 @@ export async function editImageWithGeminiByok(
   const [meta, b64 = ""] = dataUrl.split(",");
   const mime = /data:([^;]+);/.exec(meta)?.[1] || "image/jpeg";
 
-  const res = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateContent?key=${encodeURIComponent(
-      key
-    )}`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        contents: [
-          {
-            role: "user",
-            parts: [
-              { text: instruction },
-              { inlineData: { mimeType: mime, data: b64 } },
-            ],
-          },
-        ],
-        generationConfig: { responseModalities: ["IMAGE", "TEXT"] },
-      }),
-    }
-  );
-  if (!res.ok) throw new Error(`Gemini image edit failed (${res.status})`);
-  const json = (await res.json()) as {
-    candidates?: Array<{
-      content?: {
-        parts?: Array<{ inlineData?: { data?: string; mimeType?: string } }>;
+  const modelsToTry = [
+    "gemini-2.5-flash-image",
+    "gemini-2.0-flash-exp-image-generation",
+  ];
+
+  let lastError = "Gemini image editing failed";
+  for (const model of modelsToTry) {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
+        key
+      )}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [
+            {
+              role: "user",
+              parts: [
+                { text: instruction },
+                { inlineData: { mimeType: mime, data: b64 } },
+              ],
+            },
+          ],
+          generationConfig: { responseModalities: ["IMAGE", "TEXT"] },
+        }),
+      }
+    );
+
+    if (!res.ok) {
+      const errBody = (await res.json().catch(() => ({}))) as {
+        error?: { message?: string };
       };
-    }>;
-  };
-  const imagePart = json.candidates?.[0]?.content?.parts?.find(
-    (p) => p.inlineData?.data
-  );
-  if (!imagePart?.inlineData?.data) {
-    throw new Error("Nano Banana did not return an edited image");
+      lastError =
+        errBody.error?.message || `${model} returned HTTP ${res.status}`;
+      continue;
+    }
+
+    const json = (await res.json()) as {
+      candidates?: Array<{
+        content?: {
+          parts?: Array<{
+            text?: string;
+            inlineData?: { data?: string; mimeType?: string };
+          }>;
+        };
+      }>;
+    };
+    const parts = json.candidates?.[0]?.content?.parts ?? [];
+    const imagePart = parts.find((p) => p.inlineData?.data);
+    if (!imagePart?.inlineData?.data) {
+      const textMsg = parts.find((p) => p.text)?.text;
+      lastError = textMsg || `${model} did not return an edited image`;
+      continue;
+    }
+
+    const outMime = imagePart.inlineData.mimeType || "image/png";
+    const binary = atob(imagePart.inlineData.data);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    const base = file.name.replace(/\.[^/.]+$/, "");
+    const ext = outMime.includes("jpeg")
+      ? "jpg"
+      : outMime.includes("webp")
+        ? "webp"
+        : "png";
+    return new File([bytes], `${base}-nanobanana.${ext}`, {
+      type: outMime,
+      lastModified: Date.now(),
+    });
   }
-  const outMime = imagePart.inlineData.mimeType || "image/png";
-  const binary = atob(imagePart.inlineData.data);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-  const base = file.name.replace(/\.[^/.]+$/, "");
-  const ext = outMime.includes("jpeg") ? "jpg" : outMime.includes("webp") ? "webp" : "png";
-  return new File([bytes], `${base}-nanobanana.${ext}`, {
-    type: outMime,
-    lastModified: Date.now(),
-  });
+
+  throw new Error(lastError);
 }
 
 export async function editImageWithOpenAiByok(
@@ -526,4 +662,90 @@ export async function editImageWithOpenAiByok(
     type: "image/png",
     lastModified: Date.now(),
   });
+}
+
+/**
+ * Uses the user's connected GenAI to distill a completed prompt into a concise
+ * reusable Living Organism skill label.
+ */
+export async function synthesizeSkillLabelWithAi(
+  prompt: string
+): Promise<string | null> {
+  const providerId = getActiveByokProviderId();
+  if (!providerId) return null;
+  const key = await vaultGetSecret(`byok_${providerId}`);
+  if (!key) return null;
+  const info = getByokProviderInfo(providerId);
+
+  const ask = `Summarize this image editing command into a 2-4 word skill title (no quotes, no punctuation): "${prompt.slice(
+    0,
+    200
+  )}"`;
+
+  try {
+    if (providerId === "gemini") {
+      const res = await fetch(
+        `${info.endpoint}?key=${encodeURIComponent(key)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [{ role: "user", parts: [{ text: ask }] }],
+          }),
+        }
+      );
+      if (!res.ok) return null;
+      const json = (await res.json()) as {
+        candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+      };
+      return (
+        json.candidates?.[0]?.content?.parts?.[0]?.text?.trim().slice(0, 32) ||
+        null
+      );
+    }
+    if (providerId === "claude") {
+      const res = await fetch(info.endpoint, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-api-key": key,
+          "anthropic-version": "2023-06-01",
+          "anthropic-dangerous-direct-browser-access": "true",
+        },
+        body: JSON.stringify({
+          model: info.defaultModel,
+          max_tokens: 24,
+          messages: [{ role: "user", content: ask }],
+        }),
+      });
+      if (!res.ok) return null;
+      const json = (await res.json()) as {
+        content?: Array<{ type?: string; text?: string }>;
+      };
+      return (
+        json.content?.find((c) => c.type === "text")?.text?.trim().slice(0, 32) ||
+        null
+      );
+    }
+
+    const res = await fetch(info.endpoint, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${key}`,
+      },
+      body: JSON.stringify({
+        model: info.defaultModel,
+        max_tokens: 24,
+        messages: [{ role: "user", content: ask }],
+      }),
+    });
+    if (!res.ok) return null;
+    const json = (await res.json()) as {
+      choices?: Array<{ message?: { content?: string } }>;
+    };
+    return json.choices?.[0]?.message?.content?.trim().slice(0, 32) || null;
+  } catch {
+    return null;
+  }
 }

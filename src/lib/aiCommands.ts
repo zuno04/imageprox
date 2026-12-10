@@ -109,12 +109,7 @@ export const AI_SLASH_COMMANDS: AiSlashCommand[] = [
       "[UPSCALE & SHARPEN]: Upscale clarity and recover crisp micro-textures, edges, and fabric/hair detail. Remove JPEG compression artifacts and blur while keeping the original subjects, colors, and framing strictly unchanged.",
     localPlan: {
       enhance: { denoise: true, autoColor: true, deblur: true },
-      optionsPatch: {
-        outputFormat: "image/png",
-        maxWidthOrHeight: 2560,
-        maxSizeMB: 2,
-      },
-      runProcess: true,
+      runProcess: false,
     },
   },
   {
@@ -126,11 +121,7 @@ export const AI_SLASH_COMMANDS: AiSlashCommand[] = [
       "[CLEANUP]: Remove dust, scratches, sensor noise, blemishes, and distracting background clutter. Keep the main subject, lighting, and pose completely identical, seamlessly reconstructing textures behind removed areas.",
     localPlan: {
       enhance: { denoise: true, autoColor: false, deblur: true },
-      optionsPatch: {
-        outputFormat: "image/webp",
-        maxSizeMB: 0.8,
-      },
-      runProcess: true,
+      runProcess: false,
     },
   },
   {
@@ -142,11 +133,7 @@ export const AI_SLASH_COMMANDS: AiSlashCommand[] = [
       "[RELIGHT]: Apply balanced directional studio or golden-hour key lighting with a subtle warm rim light and clean shadow recovery. Keep the subject's face, clothing, and environment identical—update only illumination and contrast.",
     localPlan: {
       enhance: { autoColor: true, deblur: true, denoise: false },
-      optionsPatch: {
-        outputFormat: "image/jpeg",
-        maxSizeMB: 0.8,
-      },
-      runProcess: true,
+      runProcess: false,
     },
   },
   {
@@ -158,11 +145,7 @@ export const AI_SLASH_COMMANDS: AiSlashCommand[] = [
       "[PHOTO RESTORATION]: Restore this damaged/aged/poorly filmed photo. Repair noise, motion blur, fading, and compression artifacts while preserving authentic facial features, historical detail, and natural colors.",
     localPlan: {
       enhance: { denoise: true, autoColor: true, deblur: true },
-      optionsPatch: {
-        outputFormat: "image/jpeg",
-        maxSizeMB: 1.0,
-      },
-      runProcess: true,
+      runProcess: false,
     },
   },
   {
@@ -174,11 +157,7 @@ export const AI_SLASH_COMMANDS: AiSlashCommand[] = [
       "[DOCUMENT DEGLARE]: Flatten perspective, remove flash glare, reflections, and uneven table shadows on this document or ID card. Boost text legibility and crispness while keeping every character and number 100% accurate.",
     localPlan: {
       scanDoc: true,
-      optionsPatch: {
-        outputFormat: "image/png",
-        keepExif: false,
-      },
-      runProcess: true,
+      runProcess: false,
     },
   },
   {
@@ -205,15 +184,8 @@ export const AI_SLASH_COMMANDS: AiSlashCommand[] = [
     universalPrompt:
       "[PRO HEADSHOT / ID PHOTO]: Center and frame as a clean 1:1 professional profile headshot with [STRICT IDENTITY LOCK], even studio lighting, and a tidy neutral background.",
     localPlan: {
-      smartCrop: "square",
       enhance: { autoColor: true, deblur: true, denoise: false },
-      optionsPatch: {
-        outputFormat: "image/webp",
-        maxWidthOrHeight: 1024,
-        maxSizeMB: 0.5,
-        keepExif: false,
-      },
-      runProcess: true,
+      runProcess: false,
     },
   },
   {
@@ -330,7 +302,7 @@ export function parseSlashCommands(
       scanDoc,
       optionsPatch:
         Object.keys(mergedOptions).length > 0 ? mergedOptions : undefined,
-      runProcess: true,
+      runProcess: matched.some((m) => m.localPlan.runProcess),
       suggestConnectGemini: true,
     },
   };

@@ -312,22 +312,29 @@ function deterministicPlan(
     };
   }
 
-  // 3. Restore / Fix damaged, blurry, noisy, dark photo
+  // 3. Restore / Fix damaged, blurry, noisy, dark photo, or Identity Lock / Studio prompt
+  // Kept strictly separate from size reduction unless user also asks to compress/reduce/convert
   if (
-    /(restore|repair|fix|blur|blurry|noise|noisy|grain|dark|brighten|sharpen|enhance|clean|damaged|old|upscale|restaur|améliorer|flou|réparer|net|schärf|verbesser|wiederherstell|mejorar|enfocar|修复|清晰|增强)/i.test(
+    /(restore|repair|fix|blur|blurry|noise|noisy|grain|dark|brighten|sharpen|enhance|clean|damaged|old|upscale|identity|facial|studio|relight|bokeh|restaur|améliorer|flou|réparer|net|schärf|verbesser|wiederherstell|mejorar|enfocar|修复|清晰|增强)/i.test(
       q
     )
   ) {
+    const alsoCompress =
+      /(compress|shrink|smaller|reduce|kb|mb|webp|avif|optimize)/i.test(q);
     return {
-      reply:
-        "Running client-side AI restoration (denoise, color/contrast balance, and deblur) and optimizing your image...",
+      reply: alsoCompress
+        ? "Restoring & enhancing quality first, then reducing size as requested..."
+        : "Restoring & enhancing full quality (without size reduction) — keeping your original source intact.",
+      nanoBananaPrompt: prompt,
       enhance: { denoise: true, autoColor: true, deblur: true },
-      optionsPatch: {
-        ...sizePatch,
-        outputFormat: sizePatch.maxSizeMB ? "image/webp" : "image/jpeg",
-        compressionMode: "lossy",
-      },
-      runProcess: true,
+      optionsPatch: alsoCompress
+        ? {
+            ...sizePatch,
+            outputFormat: sizePatch.maxSizeMB ? "image/webp" : "image/jpeg",
+            compressionMode: "lossy",
+          }
+        : undefined,
+      runProcess: alsoCompress,
     };
   }
 

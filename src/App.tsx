@@ -47,6 +47,7 @@ import { registerImageProxWebMcp } from "./lib/webmcp";
 import {
   loadLifetimeStats,
   recordLifetimeSavings,
+  resetLifetimeStats,
   type LifetimeStats,
 } from "./lib/lifetimeStats";
 import { createSampleStudioPhoto } from "./lib/sampleImage";
@@ -376,6 +377,7 @@ function App() {
   const handleHistoryCleared = useCallback(() => {
     setImagesToProcess([]);
     setConvertedImages([]);
+    setLifetimeStats(resetLifetimeStats());
     setMobileTab("upload");
     toast.success(t("history.clearedToast"));
   }, [t]);
@@ -792,6 +794,26 @@ function App() {
         onReplaceFiles={(nextFiles) => {
           setImagesToProcess(nextFiles);
           setConvertedImages([]);
+        }}
+        onDeliverRestoredFiles={async (restoredFiles) => {
+          const delivered: ConvertedImage[] = await Promise.all(
+            restoredFiles.map(
+              (file, idx) =>
+                new Promise<ConvertedImage>((resolve, reject) => {
+                  const reader = new FileReader();
+                  reader.onload = () =>
+                    resolve({
+                      image_name: file.name,
+                      image_data: String(reader.result),
+                      sourceIndex: idx,
+                    });
+                  reader.onerror = () => reject(new Error("Read failed"));
+                  reader.readAsDataURL(file);
+                })
+            )
+          );
+          setConvertedImages(delivered);
+          setMobileTab("results");
         }}
         onApplyOptions={handleRestoreSettings}
         onScheduleProcess={() => setAutoProcessTick((n) => n + 1)}

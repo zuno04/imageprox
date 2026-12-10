@@ -31,3 +31,9 @@ export function recordLifetimeSavings(
   saveToLocalStorage(LIFETIME_STATS_KEY, next);
   return next;
 }
+
+export function resetLifetimeStats(): LifetimeStats {
+  const zero: LifetimeStats = { filesProcessed: 0, bytesSaved: 0 };
+  saveToLocalStorage(LIFETIME_STATS_KEY, zero);
+  return zero;
+}
