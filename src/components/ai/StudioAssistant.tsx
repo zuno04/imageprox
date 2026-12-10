@@ -13,6 +13,7 @@ import {
   ExternalLink,
   Copy,
   Slash,
+  Trash2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -134,7 +135,7 @@ const StudioAssistant: React.FC<StudioAssistantProps> = ({
   const [modelBrowserOpen, setModelBrowserOpen] = useState(false);
   const [modelFilter, setModelFilter] = useState("");
 
-  const [messages, setMessages] = useState<Message[]>(() => {
+  const buildInitialMessages = (): Message[] => {
     const evolvedChips = loadOrganism()
       .skills.slice(0, 2)
       .map((s) => s.prompt);
@@ -157,7 +158,9 @@ const StudioAssistant: React.FC<StudioAssistantProps> = ({
         quickReplies: chips,
       },
     ];
-  });
+  };
+
+  const [messages, setMessages] = useState<Message[]>(buildInitialMessages);
   const listRef = useRef<HTMLDivElement>(null);
   const sendPromptRef = useRef<(text: string) => Promise<void>>(async () => {});
   const hasOnDeviceAi = isOnDeviceAiSupported();
@@ -443,6 +446,22 @@ const StudioAssistant: React.FC<StudioAssistantProps> = ({
                   ? getByokProviderInfo(activeByok).shortName
                   : "Connect AI"}
             </span>
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="h-9 w-9 text-muted-foreground hover:text-destructive"
+            disabled={busy || messages.length <= 1}
+            onClick={() => {
+              setMessages(buildInitialMessages());
+              setInput("");
+              toast.info("AI chat cleared.");
+            }}
+            aria-label="Clear AI chat"
+            title="Clear AI chat"
+          >
+            <Trash2 size={15} aria-hidden="true" />
           </Button>
           <Button
             type="button"
