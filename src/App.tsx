@@ -813,7 +813,7 @@ function App() {
             )
           );
           setConvertedImages(delivered);
-          setMobileTab("results");
+          handleProcessingComplete(imagesToProcess, delivered, DEFAULT_OPTIONS);
         }}
         onApplyOptions={handleRestoreSettings}
         onScheduleProcess={() => setAutoProcessTick((n) => n + 1)}
