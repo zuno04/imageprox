@@ -676,6 +676,9 @@ const StudioAssistant: React.FC<StudioAssistantProps> = ({
                       const raw = byokKeyInput.trim();
                       setVerifyingByok(true);
                       try {
+                        if (byokProvider === "custom" && customEndpoint.trim()) {
+                          setCustomByokEndpoint(customEndpoint);
+                        }
                         const check = await verifyByokKeyDetailed(byokProvider, raw);
                         if (!check.ok) {
                           toast.error(check.reason || "Key verification failed.");
@@ -743,6 +746,9 @@ const StudioAssistant: React.FC<StudioAssistantProps> = ({
                       setTestingByok(true);
                       setTestResult(null);
                       try {
+                        if (byokProvider === "custom" && customEndpoint.trim()) {
+                          setCustomByokEndpoint(customEndpoint);
+                        }
                         const res = await testByokConnection(
                           byokProvider,
                           byokKeyInput.trim() || undefined
@@ -778,6 +784,9 @@ const StudioAssistant: React.FC<StudioAssistantProps> = ({
                       if (nextOpen) {
                         setLoadingModels(true);
                         try {
+                          if (byokProvider === "custom" && customEndpoint.trim()) {
+                            setCustomByokEndpoint(customEndpoint);
+                          }
                           const res = await fetchAvailableModels(
                             byokProvider,
                             byokKeyInput.trim() || undefined

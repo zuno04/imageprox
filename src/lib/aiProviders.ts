@@ -526,9 +526,6 @@ export function removeEncryptedByokKey(id: ByokProviderId): void {
   vaultDeleteSecret(`byok_${id}`);
   try {
     localStorage.removeItem(`${BYOK_MODEL_PREFIX}${id}`);
-    if (id === "custom") {
-      localStorage.removeItem(CUSTOM_ENDPOINT_KEY);
-    }
   } catch {
     // ignore
   }
