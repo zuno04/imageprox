@@ -260,6 +260,7 @@ const StudioAssistant: React.FC<StudioAssistantProps> = ({
           } catch (err) {
             genAiNote =
               err instanceof Error ? err.message : "Gemini image edit failed";
+            toast.error(`Gemini image edit failed: ${genAiNote}`);
             workingFiles = await enhanceFiles(
               workingFiles,
               plan.enhance ?? { autoColor: true, deblur: true, denoise: true }
@@ -281,6 +282,7 @@ const StudioAssistant: React.FC<StudioAssistantProps> = ({
           } catch (err) {
             genAiNote =
               err instanceof Error ? err.message : "Nano Banana edit failed";
+            toast.error(`Gemini Nano Banana error: ${genAiNote}`);
             workingFiles = await enhanceFiles(
               workingFiles,
               plan.enhance ?? { autoColor: true, deblur: true, denoise: true }
@@ -302,6 +304,7 @@ const StudioAssistant: React.FC<StudioAssistantProps> = ({
           } catch (err) {
             genAiNote =
               err instanceof Error ? err.message : "OpenAI image edit failed";
+            toast.error(`OpenAI image edit error: ${genAiNote}`);
             workingFiles = await enhanceFiles(
               workingFiles,
               plan.enhance ?? { autoColor: true, deblur: true, denoise: true }
@@ -784,6 +787,11 @@ const StudioAssistant: React.FC<StudioAssistantProps> = ({
                                 </div>
                               </div>
                               <div className="flex items-center gap-1 shrink-0">
+                                {m.supportsImageEdit && (
+                                  <span className="px-1.5 py-0.5 rounded bg-primary/15 text-primary font-semibold text-[9px]">
+                                    Image Edit
+                                  </span>
+                                )}
                                 {m.isFree && (
                                   <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 font-semibold text-[9px]">
                                     Free

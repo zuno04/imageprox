@@ -150,6 +150,7 @@ export interface AvailableModelInfo {
   displayName: string;
   description?: string;
   isFree?: boolean;
+  supportsImageEdit?: boolean;
 }
 
 const CURATED_MODELS: Record<ByokProviderId, AvailableModelInfo[]> = {
@@ -273,11 +274,13 @@ export async function fetchAvailableModels(
           const isFree =
             /hydrogen|flash|lite|nano|gemma/.test(lower) &&
             !/pro-preview|ultra/.test(lower);
+          const supportsImageEdit = /image|nano-banana/.test(lower);
           return {
             id: cleanId,
             displayName: m.displayName || cleanId,
             description: m.description,
             isFree,
+            supportsImageEdit,
           };
         })
         .filter((m) => Boolean(m.id))
@@ -768,10 +771,23 @@ export async function editImageWithGeminiByok(
   const [meta, b64 = ""] = dataUrl.split(",");
   const mime = /data:([^;]+);/.exec(meta)?.[1] || "image/jpeg";
 
-  const modelsToTry = [
-    "gemini-2.5-flash-image",
-    "gemini-2.0-flash-exp-image-generation",
-  ];
+  const selectedModel = getSelectedByokModel("gemini");
+  const discovered = await fetchAvailableModels("gemini", key);
+  const liveImageModels = discovered.models
+    .filter((m) => m.supportsImageEdit || /image|nano-banana/i.test(m.id))
+    .map((m) => m.id);
+
+  const modelsToTry = Array.from(
+    new Set([
+      ...(/image|nano-banana/i.test(selectedModel) ? [selectedModel] : []),
+      ...liveImageModels,
+      "gemini-3.1-flash-image-preview",
+      "gemini-3-pro-image-preview",
+      "nano-banana-pro-preview",
+      "gemini-2.5-flash-image",
+      "gemini-2.0-flash-exp-image-generation",
+    ])
+  );
 
   let lastError = "Gemini image editing failed";
   for (const model of modelsToTry) {
