@@ -7,7 +7,7 @@
     "lifetimeSaved": "{{size}} économisés ({{count}})"
   },
   "footer": {
-    "copyright": "ImageProx © {{year}}. Construit avec React, Vite, TypeScript & Shadcn/ui.",
+    "copyright": "ImageProx © {{year}}.",
     "sendFeedback": "Envoyer des commentaires",
     "githubProfile": "Profil GitHub",
     "linkedin": "LinkedIn",

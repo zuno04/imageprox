@@ -1,5 +1,7 @@
 import React, { useEffect, useRef, useState, useCallback } from "react";
 import { useTranslation } from "react-i18next";
+import ReactCrop, { type Crop } from "react-image-crop";
+import "react-image-crop/dist/ReactCrop.css";
 import {
   Dialog,
   DialogContent,
@@ -18,8 +20,14 @@ import {
   Trash2,
   FileDown,
   AlertCircle,
+  Crop as CropIcon,
+  RotateCcw,
 } from "lucide-react";
-import { processDocumentScan, type ScanStyle } from "@/lib/docScanner";
+import {
+  detectDocumentPercentBounds,
+  processDocumentScan,
+  type ScanStyle,
+} from "@/lib/docScanner";
 import { exportImagesToPdf } from "@/lib/pdfExport";
 import { toast } from "sonner";
 
@@ -34,6 +42,11 @@ interface CapturedItem {
   id: string;
   file: File;
   previewUrl: string;
+}
+
+interface PendingScanCrop {
+  dataUrl: string;
+  crop: Crop;
 }
 
 const CameraStudioModal: React.FC<CameraStudioModalProps> = ({
@@ -55,6 +68,7 @@ const CameraStudioModal: React.FC<CameraStudioModalProps> = ({
   const [captured, setCaptured] = useState<CapturedItem[]>([]);
   const capturedRef = useRef<CapturedItem[]>([]);
   capturedRef.current = captured;
+  const [pendingCrop, setPendingCrop] = useState<PendingScanCrop | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const nativeCameraInputRef = useRef<HTMLInputElement>(null);
@@ -63,6 +77,7 @@ const CameraStudioModal: React.FC<CameraStudioModalProps> = ({
     if (open) {
       setMode(initialMode);
       setFacingMode(initialMode === "scan" ? "environment" : "user");
+      setPendingCrop(null);
     }
   }, [open, initialMode]);
 
@@ -74,7 +89,7 @@ const CameraStudioModal: React.FC<CameraStudioModalProps> = ({
   }, []);
 
   useEffect(() => {
-    if (!open) {
+    if (!open || pendingCrop) {
       stopStream();
       return;
     }
@@ -122,13 +137,30 @@ const CameraStudioModal: React.FC<CameraStudioModalProps> = ({
       cancelled = true;
       stopStream();
     };
-  }, [open, facingMode, stopStream, t]);
+  }, [open, facingMode, pendingCrop, stopStream, t]);
 
   useEffect(() => {
     return () => {
       capturedRef.current.forEach((item) => URL.revokeObjectURL(item.previewUrl));
     };
   }, []);
+
+  const openInteractiveCropForCanvas = (canvas: HTMLCanvasElement) => {
+    const detected = autoCrop
+      ? detectDocumentPercentBounds(canvas)
+      : { x: 4, y: 4, width: 92, height: 92 };
+    const dataUrl = canvas.toDataURL("image/jpeg", 0.94);
+    setPendingCrop({
+      dataUrl,
+      crop: {
+        unit: "%",
+        x: detected.x,
+        y: detected.y,
+        width: detected.width,
+        height: detected.height,
+      },
+    });
+  };
 
   const handleCapture = async () => {
     const video = videoRef.current;
@@ -141,7 +173,6 @@ const CameraStudioModal: React.FC<CameraStudioModalProps> = ({
       const targetAspect = 4 / 3;
       const videoAspect = vw / vh;
 
-      // Match the visible object-cover 4:3 viewport so the scan guide aligns with the capture
       let sx = 0;
       let sy = 0;
       let sw = vw;
@@ -160,33 +191,28 @@ const CameraStudioModal: React.FC<CameraStudioModalProps> = ({
       const ctx = canvas.getContext("2d");
       if (!ctx) return;
 
-      // Mirror selfie capture if front camera in photo mode
       if (mode === "photo" && facingMode === "user") {
         ctx.translate(canvas.width, 0);
         ctx.scale(-1, 1);
       }
       ctx.drawImage(video, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
 
-      let blob: Blob;
       if (mode === "scan") {
-        blob = await processDocumentScan(canvas, {
-          autoCrop,
-          style: scanStyle,
-        });
-      } else {
-        const rawBlob = await new Promise<Blob | null>((resolve) =>
-          canvas.toBlob(resolve, "image/jpeg", 0.92)
-        );
-        if (!rawBlob) throw new Error("Capture failed");
-        blob = rawBlob;
+        // Show interactive auto-crop + manual freeform adjuster before saving
+        openInteractiveCropForCanvas(canvas);
+        return;
       }
 
-      const ext = mode === "scan" ? "png" : "jpg";
-      const prefix = mode === "scan" ? "scan" : facingMode === "user" ? "selfie" : "photo";
+      const rawBlob = await new Promise<Blob | null>((resolve) =>
+        canvas.toBlob(resolve, "image/jpeg", 0.92)
+      );
+      if (!rawBlob) throw new Error("Capture failed");
+
+      const prefix = facingMode === "user" ? "selfie" : "photo";
       const file = new File(
-        [blob],
-        `${prefix}-${Date.now().toString(36)}.${ext}`,
-        { type: blob.type, lastModified: Date.now() }
+        [rawBlob],
+        `${prefix}-${Date.now().toString(36)}.jpg`,
+        { type: rawBlob.type, lastModified: Date.now() }
       );
       const previewUrl = URL.createObjectURL(file);
       setCaptured((prev) => [
@@ -200,11 +226,48 @@ const CameraStudioModal: React.FC<CameraStudioModalProps> = ({
     }
   };
 
+  const handleApplyManualCrop = async () => {
+    if (!pendingCrop || busy) return;
+    setBusy(true);
+    try {
+      const c = pendingCrop.crop;
+      const blob = await processDocumentScan(pendingCrop.dataUrl, {
+        autoCrop: false,
+        style: scanStyle,
+        manualPercentBounds:
+          c.width > 1 && c.height > 1
+            ? {
+                x: c.x,
+                y: c.y,
+                width: c.width,
+                height: c.height,
+              }
+            : undefined,
+      });
+
+      const file = new File([blob], `scan-${Date.now().toString(36)}.png`, {
+        type: blob.type,
+        lastModified: Date.now(),
+      });
+      const previewUrl = URL.createObjectURL(file);
+      setCaptured((prev) => [
+        ...prev,
+        { id: crypto.randomUUID(), file, previewUrl },
+      ]);
+      setPendingCrop(null);
+    } catch {
+      toast.error(t("camera.captureError"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleFinishToStudio = () => {
     if (captured.length === 0) return;
     onCaptureFiles(captured.map((c) => c.file));
     captured.forEach((item) => URL.revokeObjectURL(item.previewUrl));
     setCaptured([]);
+    setPendingCrop(null);
     onOpenChange(false);
   };
 
@@ -261,6 +324,7 @@ const CameraStudioModal: React.FC<CameraStudioModalProps> = ({
               onClick={() => {
                 setMode("photo");
                 setFacingMode("user");
+                setPendingCrop(null);
               }}
             >
               <Camera size={15} className="mr-1.5" aria-hidden="true" />
@@ -292,7 +356,6 @@ const CameraStudioModal: React.FC<CameraStudioModalProps> = ({
               if (!file) return;
               setBusy(true);
               try {
-                let finalFile = file;
                 if (mode === "scan") {
                   const url = URL.createObjectURL(file);
                   const img = new Image();
@@ -307,22 +370,15 @@ const CameraStudioModal: React.FC<CameraStudioModalProps> = ({
                   const cctx = c.getContext("2d");
                   if (cctx) {
                     cctx.drawImage(img, 0, 0);
-                    const blob = await processDocumentScan(c, {
-                      autoCrop,
-                      style: scanStyle,
-                    });
-                    finalFile = new File(
-                      [blob],
-                      `scan-${Date.now().toString(36)}.png`,
-                      { type: blob.type, lastModified: Date.now() }
-                    );
+                    openInteractiveCropForCanvas(c);
                   }
                   URL.revokeObjectURL(url);
+                  return;
                 }
-                const previewUrl = URL.createObjectURL(finalFile);
+                const previewUrl = URL.createObjectURL(file);
                 setCaptured((prev) => [
                   ...prev,
-                  { id: crypto.randomUUID(), file: finalFile, previewUrl },
+                  { id: crypto.randomUUID(), file, previewUrl },
                 ]);
               } catch {
                 toast.error(t("camera.captureError"));
@@ -332,100 +388,179 @@ const CameraStudioModal: React.FC<CameraStudioModalProps> = ({
             }}
           />
 
-          {/* Live Camera Viewport */}
-          <div className="relative aspect-[4/3] w-full rounded-xl overflow-hidden bg-black flex items-center justify-center">
-            {error ? (
-              <div className="p-4 text-center text-sm text-red-300 flex flex-col items-center gap-3">
-                <AlertCircle size={24} aria-hidden="true" />
-                <span>{error}</span>
+          {pendingCrop ? (
+            /* Interactive Auto-Crop + Free Manual Crop Adjuster */
+            <div className="space-y-3">
+              <div className="rounded-xl overflow-hidden bg-black/90 border p-2 flex items-center justify-center max-h-[52vh]">
+                <ReactCrop
+                  crop={pendingCrop.crop}
+                  onChange={(_, percentCrop) =>
+                    setPendingCrop((prev) =>
+                      prev ? { ...prev, crop: percentCrop } : null
+                    )
+                  }
+                  className="max-h-[48vh]"
+                >
+                  <img
+                    src={pendingCrop.dataUrl}
+                    alt="Adjust document crop"
+                    className="max-h-[46vh] w-auto object-contain select-none"
+                  />
+                </ReactCrop>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-lg border bg-muted/30 text-xs">
+                <span className="text-muted-foreground flex items-center gap-1.5">
+                  <CropIcon size={14} className="text-primary" aria-hidden="true" />
+                  Drag corners to fine-tune crop
+                </span>
+                <div className="flex items-center gap-1.5">
+                  {(["magic", "bw", "original"] as ScanStyle[]).map((s) => (
+                    <Button
+                      key={s}
+                      type="button"
+                      size="sm"
+                      variant={scanStyle === s ? "default" : "outline"}
+                      className="min-h-9 text-xs px-3"
+                      onClick={() => setScanStyle(s)}
+                    >
+                      {t(`camera.style_${s}`)}
+                    </Button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
                 <Button
                   type="button"
-                  size="sm"
-                  variant="secondary"
-                  className="min-h-11 px-4"
-                  onClick={() => nativeCameraInputRef.current?.click()}
+                  variant="outline"
+                  className="min-h-11"
+                  onClick={() => setPendingCrop(null)}
                 >
-                  <Camera size={15} className="mr-1.5" aria-hidden="true" />
-                  {mode === "scan" ? t("camera.scanPage") : t("camera.takePhoto")}
+                  <RotateCcw size={15} className="mr-1.5" aria-hidden="true" />
+                  Retake
+                </Button>
+                <Button
+                  type="button"
+                  className="min-h-11"
+                  disabled={busy}
+                  onClick={handleApplyManualCrop}
+                >
+                  <Check size={16} className="mr-1.5" aria-hidden="true" />
+                  Apply Crop
                 </Button>
               </div>
-            ) : (
-              <>
-                <video
-                  ref={videoRef}
-                  playsInline
-                  muted
-                  autoPlay
-                  className={`w-full h-full object-cover ${
-                    mode === "photo" && facingMode === "user" ? "-scale-x-100" : ""
-                  }`}
-                />
-                {mode === "scan" && (
-                  <div
-                    className="pointer-events-none absolute inset-5 border-2 border-dashed border-emerald-400/80 rounded-lg"
-                    aria-hidden="true"
-                  />
-                )}
-              </>
-            )}
-
-            <Button
-              type="button"
-              size="icon"
-              variant="secondary"
-              className="absolute top-3 right-3 h-11 w-11 rounded-full bg-black/60 text-white hover:bg-black/80"
-              onClick={() =>
-                setFacingMode((prev) =>
-                  prev === "user" ? "environment" : "user"
-                )
-              }
-              aria-label={t("camera.switchCamera")}
-              title={t("camera.switchCamera")}
-            >
-              <SwitchCamera size={18} aria-hidden="true" />
-            </Button>
-          </div>
-
-          {/* Document Scanner Controls */}
-          {mode === "scan" && (
-            <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-lg border bg-muted/30 text-xs">
-              <div className="flex items-center gap-2.5 min-h-10">
-                <Checkbox
-                  id="docAutoCrop"
-                  checked={autoCrop}
-                  onCheckedChange={(v) => setAutoCrop(v === true)}
-                />
-                <Label htmlFor="docAutoCrop" className="text-xs cursor-pointer">
-                  {t("camera.autoCrop")}
-                </Label>
-              </div>
-              <div className="flex items-center gap-1.5">
-                {(["magic", "bw", "original"] as ScanStyle[]).map((s) => (
-                  <Button
-                    key={s}
-                    type="button"
-                    size="sm"
-                    variant={scanStyle === s ? "default" : "outline"}
-                    className="min-h-9 text-xs px-3"
-                    onClick={() => setScanStyle(s)}
-                  >
-                    {t(`camera.style_${s}`)}
-                  </Button>
-                ))}
-              </div>
             </div>
-          )}
+          ) : (
+            <>
+              {/* Live Camera Viewport */}
+              <div className="relative aspect-[4/3] w-full rounded-xl overflow-hidden bg-black flex items-center justify-center">
+                {error ? (
+                  <div className="p-4 text-center text-sm text-red-300 flex flex-col items-center gap-3">
+                    <AlertCircle size={24} aria-hidden="true" />
+                    <span>{error}</span>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      className="min-h-11 px-4"
+                      onClick={() => nativeCameraInputRef.current?.click()}
+                    >
+                      <Camera size={15} className="mr-1.5" aria-hidden="true" />
+                      {mode === "scan" ? t("camera.scanPage") : t("camera.takePhoto")}
+                    </Button>
+                  </div>
+                ) : (
+                  <>
+                    <video
+                      ref={videoRef}
+                      playsInline
+                      muted
+                      autoPlay
+                      className={`w-full h-full object-cover ${
+                        mode === "photo" && facingMode === "user" ? "-scale-x-100" : ""
+                      }`}
+                    />
+                    {mode === "scan" && (
+                      <div
+                        className="pointer-events-none absolute inset-5 border-2 border-dashed border-emerald-400/80 rounded-lg"
+                        aria-hidden="true"
+                      />
+                    )}
+                  </>
+                )}
 
-          {/* Shutter Button */}
-          <Button
-            type="button"
-            className="w-full min-h-11"
-            disabled={Boolean(error) || busy}
-            onClick={handleCapture}
-          >
-            <Camera size={17} className="mr-2" aria-hidden="true" />
-            {mode === "scan" ? t("camera.scanPage") : t("camera.takePhoto")}
-          </Button>
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="secondary"
+                  className="absolute top-3 right-3 h-11 w-11 rounded-full bg-black/60 text-white hover:bg-black/80"
+                  onClick={() =>
+                    setFacingMode((prev) =>
+                      prev === "user" ? "environment" : "user"
+                    )
+                  }
+                  aria-label={t("camera.switchCamera")}
+                  title={t("camera.switchCamera")}
+                >
+                  <SwitchCamera size={18} aria-hidden="true" />
+                </Button>
+              </div>
+
+              {/* Document Scanner Controls */}
+              {mode === "scan" && (
+                <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-lg border bg-muted/30 text-xs">
+                  <div className="flex items-center gap-2.5 min-h-10">
+                    <Checkbox
+                      id="docAutoCrop"
+                      checked={autoCrop}
+                      onCheckedChange={(v) => setAutoCrop(v === true)}
+                    />
+                    <Label htmlFor="docAutoCrop" className="text-xs cursor-pointer">
+                      {t("camera.autoCrop")}
+                    </Label>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    {(["magic", "bw", "original"] as ScanStyle[]).map((s) => (
+                      <Button
+                        key={s}
+                        type="button"
+                        size="sm"
+                        variant={scanStyle === s ? "default" : "outline"}
+                        className="min-h-9 text-xs px-3"
+                        onClick={() => setScanStyle(s)}
+                      >
+                        {t(`camera.style_${s}`)}
+                      </Button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Shutter + Native Camera Fallback */}
+              <div className="flex gap-2">
+                <Button
+                  type="button"
+                  className="flex-1 min-h-11"
+                  disabled={Boolean(error) || busy}
+                  onClick={handleCapture}
+                >
+                  <Camera size={17} className="mr-2" aria-hidden="true" />
+                  {mode === "scan" ? t("camera.scanPage") : t("camera.takePhoto")}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="min-h-11 px-3 text-xs"
+                  disabled={busy}
+                  onClick={() => nativeCameraInputRef.current?.click()}
+                  title="Use native phone camera"
+                >
+                  Native Cam
+                </Button>
+              </div>
+            </>
+          )}
 
           {/* Captured Queue */}
           {captured.length > 0 && (
@@ -455,9 +590,9 @@ const CameraStudioModal: React.FC<CameraStudioModalProps> = ({
                       aria-label={t("fileUpload.removeTitle", {
                         fileName: item.file.name,
                       })}
-                      className="absolute top-0.5 right-0.5 p-0.5 rounded bg-black/70 text-white"
+                      className="absolute top-0.5 right-0.5 p-1 rounded bg-black/75 text-white"
                     >
-                      <Trash2 size={11} aria-hidden="true" />
+                      <Trash2 size={12} aria-hidden="true" />
                     </button>
                   </div>
                 ))}
@@ -465,7 +600,7 @@ const CameraStudioModal: React.FC<CameraStudioModalProps> = ({
               <div className="flex flex-wrap gap-2">
                 <Button
                   type="button"
-                  className="flex-1 min-h-10"
+                  className="flex-1 min-h-11"
                   onClick={handleFinishToStudio}
                 >
                   <Check size={15} className="mr-1.5" aria-hidden="true" />
@@ -474,7 +609,7 @@ const CameraStudioModal: React.FC<CameraStudioModalProps> = ({
                 <Button
                   type="button"
                   variant="outline"
-                  className="min-h-10"
+                  className="min-h-11"
                   disabled={busy}
                   onClick={handleDirectPdf}
                 >

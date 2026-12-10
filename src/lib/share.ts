@@ -44,15 +44,66 @@ export function canShareFiles(files: File[]): boolean {
   }
 }
 
+/**
+ * Transcodes an image File (e.g. AVIF/WebP) to a universally shareable PNG File
+ * so mobile share targets (WhatsApp, Telegram, Facebook) accept it.
+ */
+async function transcodeToSharePng(file: File): Promise<File> {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    await new Promise<void>((resolve, reject) => {
+      img.onload = () => resolve();
+      img.onerror = () => reject(new Error("Image load failed"));
+      img.src = url;
+    });
+    const canvas = document.createElement("canvas");
+    canvas.width = img.naturalWidth || img.width;
+    canvas.height = img.naturalHeight || img.height;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return file;
+    ctx.drawImage(img, 0, 0);
+    const blob = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob(resolve, "image/png")
+    );
+    if (!blob) return file;
+    const base = file.name.replace(/\.[^/.]+$/, "");
+    return new File([blob], `${base}.png`, {
+      type: "image/png",
+      lastModified: Date.now(),
+    });
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
 export async function shareFiles(
   files: File[],
   title: string,
   text?: string
 ): Promise<ShareOutcome> {
-  if (!canShareFiles(files)) return "unsupported";
+  if (typeof navigator === "undefined" || typeof navigator.share !== "function") {
+    return "unsupported";
+  }
+
+  let payloadFiles = files;
+  if (!canShareFiles(payloadFiles)) {
+    try {
+      payloadFiles = await Promise.all(files.map(transcodeToSharePng));
+    } catch {
+      return "unsupported";
+    }
+    if (!canShareFiles(payloadFiles)) {
+      return "unsupported";
+    }
+  }
 
   try {
-    await navigator.share({ files, title, text });
+    await navigator.share({
+      files: payloadFiles,
+      title,
+      ...(text ? { text } : {}),
+    });
     return "shared";
   } catch (error) {
     // Cancelling the share sheet is a normal user choice, not a failure.
@@ -60,6 +111,25 @@ export async function shareFiles(
       return "cancelled";
     }
     return "unsupported";
+  }
+}
+
+export async function copyImageFileToClipboard(file: File): Promise<boolean> {
+  if (
+    typeof navigator === "undefined" ||
+    !navigator.clipboard?.write ||
+    typeof ClipboardItem === "undefined"
+  ) {
+    return false;
+  }
+  try {
+    const pngFile = file.type === "image/png" ? file : await transcodeToSharePng(file);
+    await navigator.clipboard.write([
+      new ClipboardItem({ "image/png": pngFile }),
+    ]);
+    return true;
+  } catch {
+    return false;
   }
 }
 

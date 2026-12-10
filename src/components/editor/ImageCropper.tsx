@@ -34,7 +34,13 @@ const ImageCropper: React.FC<ImageCropperProps> = ({
   onCancel,
 }) => {
   const { t } = useTranslation();
-  const [crop, setCrop] = useState<Crop>();
+  const [crop, setCrop] = useState<Crop>({
+    unit: '%',
+    x: 5,
+    y: 5,
+    width: 90,
+    height: 90,
+  });
   const [completedCrop, setCompletedCrop] = useState<PixelCrop>();
   const [selectedAspect, setSelectedAspect] = useState<string>('cropper.freeform');
   const imageRef = React.useRef<HTMLImageElement>(null);

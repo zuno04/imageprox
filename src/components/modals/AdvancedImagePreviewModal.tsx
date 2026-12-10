@@ -206,35 +206,49 @@ const AdvancedImagePreviewModal: React.FC<AdvancedImagePreviewModalProps> = ({
       )}
 
       <div className={`relative z-10 w-full h-full flex flex-col text-white p-2 sm:p-4 transition-all duration-300 ease-in-out ${isOpen ? 'opacity-100 scale-100' : 'opacity-0 scale-95 pointer-events-none'}`}>
-        <div className="flex items-center justify-between p-3 sm:p-4 bg-black/60 backdrop-blur-sm rounded-t-lg">
-          <div className="flex-1 min-w-0">
-            <h2 id="image-preview-title" className="text-base sm:text-lg font-semibold truncate" title={currentImage.title}>
-              {currentImage.title}
-            </h2>
-            {images.length > 1 && (
-              <p className="text-xs sm:text-sm text-gray-300">{`${currentIndex + 1} of ${images.length}`}</p>
-            )}
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between p-2.5 sm:p-4 bg-black/75 backdrop-blur-sm rounded-t-lg">
+          <div className="flex items-center justify-between gap-2 min-w-0 flex-1">
+            <div className="flex-1 min-w-0">
+              <h2 id="image-preview-title" className="text-sm sm:text-lg font-semibold truncate" title={currentImage.title}>
+                {currentImage.title}
+              </h2>
+              {images.length > 1 && (
+                <p className="text-xs sm:text-sm text-gray-300">{`${currentIndex + 1} of ${images.length}`}</p>
+              )}
+            </div>
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={onClose}
+              title={t('preview.close')}
+              aria-label={t('preview.close')}
+              className="sm:hidden h-10 w-10 shrink-0 text-white hover:bg-white/20"
+            >
+              <X size={22} aria-hidden="true" />
+            </Button>
           </div>
-          <div className="flex items-center space-x-1 sm:space-x-2 flex-shrink-0">
-            <Button variant="ghost" size="icon" onClick={handleZoomOut} disabled={zoom <= 0.5} title={t('preview.zoomOut')} aria-label={t('preview.zoomOut')}> <ZoomOut size={20} aria-hidden="true" /> </Button>
-            <Button variant="ghost" size="icon" onClick={handleZoomIn} disabled={zoom >= 3} title={t('preview.zoomIn')} aria-label={t('preview.zoomIn')}> <ZoomIn size={20} aria-hidden="true" /> </Button>
-            <Button variant="ghost" size="icon" onClick={handleRotate} title={t('preview.rotateView')} aria-label={t('preview.rotateView')}> <RotateCw size={20} aria-hidden="true" /> </Button>
-            <Button variant="ghost" size="icon" onClick={handleEditRotate} title={t('preview.rotateEdit')} aria-label={t('preview.rotateEdit')}> <RotateCcw size={20} aria-hidden="true" /> </Button>
-            <Button variant="ghost" size="icon" onClick={handleEditGrayscale} title={t('preview.grayscale')} aria-label={t('preview.grayscale')}> <Palette size={20} aria-hidden="true" /> </Button>
+          <div className="flex flex-wrap items-center gap-1 sm:gap-1.5 flex-shrink-0">
+            <Button variant="ghost" size="icon" className="h-9 w-9" onClick={handleZoomOut} disabled={zoom <= 0.5} title={t('preview.zoomOut')} aria-label={t('preview.zoomOut')}> <ZoomOut size={18} aria-hidden="true" /> </Button>
+            <Button variant="ghost" size="icon" className="h-9 w-9" onClick={handleZoomIn} disabled={zoom >= 3} title={t('preview.zoomIn')} aria-label={t('preview.zoomIn')}> <ZoomIn size={18} aria-hidden="true" /> </Button>
+            <Button variant="ghost" size="icon" className="h-9 w-9" onClick={handleRotate} title={t('preview.rotateView')} aria-label={t('preview.rotateView')}> <RotateCw size={18} aria-hidden="true" /> </Button>
+            <Button variant="ghost" size="icon" className="h-9 w-9" onClick={handleEditRotate} title={t('preview.rotateEdit')} aria-label={t('preview.rotateEdit')}> <RotateCcw size={18} aria-hidden="true" /> </Button>
+            <Button variant="ghost" size="icon" className="h-9 w-9" onClick={handleEditGrayscale} title={t('preview.grayscale')} aria-label={t('preview.grayscale')}> <Palette size={18} aria-hidden="true" /> </Button>
             <Button
               variant={editorOpen ? 'default' : 'ghost'}
               size="icon"
+              className="h-9 w-9"
               onClick={() => setEditorOpen((open) => !open)}
               title={t('preview.openEditor')}
               aria-label={t('preview.openEditor')}
               aria-pressed={editorOpen}
             >
-              <SlidersHorizontal size={20} aria-hidden="true" />
+              <SlidersHorizontal size={18} aria-hidden="true" />
             </Button>
             {onApplyEdit && (
               <Button
                 variant="ghost"
                 size="icon"
+                className="h-9 w-9"
                 onClick={() => {
                   if (editedImageData) {
                     onApplyEdit({ newSrc: editedImageData, originalIndex: currentIndex });
@@ -245,11 +259,11 @@ const AdvancedImagePreviewModal: React.FC<AdvancedImagePreviewModalProps> = ({
                 title={t('preview.applyToList')}
                 aria-label={t('preview.applyToList')}
               >
-                <Save size={20} aria-hidden="true" />
+                <Save size={18} aria-hidden="true" />
               </Button>
             )}
-            <Button variant="ghost" size="icon" onClick={handleDownload} title={t('editor.apply')} aria-label={t('downloadResults.downloadTitle', { fileName: currentImage.title })} disabled={!displaySrc}> <DownloadIcon size={20} aria-hidden="true" /> </Button>
-            <Button variant="ghost" size="icon" onClick={onClose} title={t('preview.close')} aria-label={t('preview.close')}> <X size={24} aria-hidden="true" /> </Button>
+            <Button variant="ghost" size="icon" className="h-9 w-9" onClick={handleDownload} title={t('editor.apply')} aria-label={t('downloadResults.downloadTitle', { fileName: currentImage.title })} disabled={!displaySrc}> <DownloadIcon size={18} aria-hidden="true" /> </Button>
+            <Button variant="ghost" size="icon" className="hidden sm:inline-flex h-10 w-10" onClick={onClose} title={t('preview.close')} aria-label={t('preview.close')}> <X size={22} aria-hidden="true" /> </Button>
           </div>
         </div>
 

@@ -1,11 +1,26 @@
 /**
- * Client-side document scanner & auto-crop engine:
- * - Uses row/column projection profiles (luminance + Sobel edge density) so
- *   single noisy pixels never defeat cropping.
- * - Supports "Magic Color" (paper whitening + ink boost), "B&W", and "Original".
+ * Client-side intelligent document & object scanner:
+ * - Estimates surrounding surface/table color & variance from outer border ring.
+ * - Uses 3x3 Sobel edge gradients + adaptive foreground contrast to separate
+ *   cards, receipts, and documents from their background surface.
+ * - Supports both automatic bounding detection and manual user crop bounds.
  */
 
 export type ScanStyle = "original" | "magic" | "bw";
+
+export interface DocBounds {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface PercentCropBounds {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
 
 function loadImage(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
@@ -18,18 +33,17 @@ function loadImage(src: string): Promise<HTMLImageElement> {
 }
 
 /**
- * Computes a tight document bounding box using row/column projection profiles
- * comparing foreground brightness & edge energy against the outer border.
+ * Intelligent object/document bounding-box detector.
+ * Separates an ID card / document / photo from the table or surface behind it
+ * using outer-ring surface statistics + 3x3 Sobel edge gradients.
  */
-export function detectDocumentBounds(
-  canvas: HTMLCanvasElement
-): { x: number; y: number; w: number; h: number } {
+export function detectDocumentBounds(canvas: HTMLCanvasElement): DocBounds {
   const ctx = canvas.getContext("2d");
   if (!ctx || canvas.width < 16 || canvas.height < 16) {
     return { x: 0, y: 0, w: canvas.width, h: canvas.height };
   }
 
-  const sampleW = 160;
+  const sampleW = 240;
   const sampleH = Math.max(
     16,
     Math.round((canvas.height / canvas.width) * sampleW)
@@ -43,18 +57,34 @@ export function detectDocumentBounds(
   tctx.drawImage(canvas, 0, 0, sampleW, sampleH);
   const { data } = tctx.getImageData(0, 0, sampleW, sampleH);
 
-  // Estimate background color from outer 2px border median/average
+  // Precompute luminance buffer
+  const lumBuf = new Float32Array(sampleW * sampleH);
+  for (let i = 0, p = 0; i < data.length; i += 4, p++) {
+    lumBuf[p] = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+  }
+
+  // 1. Estimate surrounding surface (table/desk) from outer 4% border ring
+  const ringX = Math.max(2, Math.round(sampleW * 0.04));
+  const ringY = Math.max(2, Math.round(sampleH * 0.04));
   let bgR = 0;
   let bgG = 0;
   let bgB = 0;
+  let bgLum = 0;
   let bgCount = 0;
+
   for (let y = 0; y < sampleH; y++) {
     for (let x = 0; x < sampleW; x++) {
-      if (x < 2 || x >= sampleW - 2 || y < 2 || y >= sampleH - 2) {
+      if (
+        x < ringX ||
+        x >= sampleW - ringX ||
+        y < ringY ||
+        y >= sampleH - ringY
+      ) {
         const idx = (y * sampleW + x) * 4;
         bgR += data[idx];
         bgG += data[idx + 1];
         bgB += data[idx + 2];
+        bgLum += lumBuf[y * sampleW + x];
         bgCount++;
       }
     }
@@ -62,65 +92,145 @@ export function detectDocumentBounds(
   bgR /= bgCount || 1;
   bgG /= bgCount || 1;
   bgB /= bgCount || 1;
-  const bgLum = 0.299 * bgR + 0.587 * bgG + 0.114 * bgB;
+  bgLum /= bgCount || 1;
 
-  const rowScore = new Float32Array(sampleH);
-  const colScore = new Float32Array(sampleW);
-
-  for (let y = 1; y < sampleH - 1; y++) {
-    for (let x = 1; x < sampleW - 1; x++) {
-      const idx = (y * sampleW + x) * 4;
-      const rightIdx = idx + 4;
-      const downIdx = idx + sampleW * 4;
-
-      const r = data[idx];
-      const g = data[idx + 1];
-      const b = data[idx + 2];
-      const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-
-      const colorDiff =
-        Math.abs(r - bgR) + Math.abs(g - bgG) + Math.abs(b - bgB);
-      const edge =
-        Math.abs(r - data[rightIdx]) +
-        Math.abs(g - data[rightIdx + 1]) +
-        Math.abs(b - data[rightIdx + 2]) +
-        Math.abs(r - data[downIdx]) +
-        Math.abs(g - data[downIdx + 1]) +
-        Math.abs(b - data[downIdx + 2]);
-
-      // Document pixel: brighter than dark desk OR distinct color/edge from background
-      const isPaper =
-        colorDiff > 45 || edge > 55 || (bgLum < 150 && lum - bgLum > 28);
-      if (isPaper) {
-        rowScore[y] += 1;
-        colScore[x] += 1;
+  // Measure surface variance (MAD) so we adapt to uniform vs textured tables
+  let lumMad = 0;
+  for (let y = 0; y < sampleH; y++) {
+    for (let x = 0; x < sampleW; x++) {
+      if (
+        x < ringX ||
+        x >= sampleW - ringX ||
+        y < ringY ||
+        y >= sampleH - ringY
+      ) {
+        lumMad += Math.abs(lumBuf[y * sampleW + x] - bgLum);
       }
     }
   }
+  lumMad /= bgCount || 1;
 
-  // A row/col belongs to the document if at least 15% of its pixels match
-  const minRowHits = sampleW * 0.15;
-  const minColHits = sampleH * 0.15;
+  const colorThresh = Math.max(24, lumMad * 3.2);
+  const lumThresh = Math.max(16, lumMad * 2.4);
+
+  const rowFg = new Float32Array(sampleH);
+  const colFg = new Float32Array(sampleW);
+  const rowEdge = new Float32Array(sampleH);
+  const colEdge = new Float32Array(sampleW);
+
+  // 2. Compute foreground-vs-surface mask + 3x3 Sobel directional edges
+  for (let y = 1; y < sampleH - 1; y++) {
+    for (let x = 1; x < sampleW - 1; x++) {
+      const p = y * sampleW + x;
+      const idx = p * 4;
+
+      const tl = lumBuf[p - sampleW - 1];
+      const tc = lumBuf[p - sampleW];
+      const tr = lumBuf[p - sampleW + 1];
+      const ml = lumBuf[p - 1];
+      const mr = lumBuf[p + 1];
+      const bl = lumBuf[p + sampleW - 1];
+      const bc = lumBuf[p + sampleW];
+      const br = lumBuf[p + sampleW + 1];
+
+      const gx = Math.abs(-tl + tr - 2 * ml + 2 * mr - bl + br);
+      const gy = Math.abs(-tl - 2 * tc - tr + bl + 2 * bc + br);
+      const grad = gx + gy;
+
+      const colorDiff =
+        Math.abs(data[idx] - bgR) +
+        Math.abs(data[idx + 1] - bgG) +
+        Math.abs(data[idx + 2] - bgB);
+      const lumDiff = Math.abs(lumBuf[p] - bgLum);
+
+      const isObject =
+        colorDiff > colorThresh || lumDiff > lumThresh || grad > 75;
+
+      if (isObject) {
+        rowFg[y] += 1;
+        colFg[x] += 1;
+      }
+      if (gy > 48) rowEdge[y] += 1;
+      if (gx > 48) colEdge[x] += 1;
+    }
+  }
+
+  const minRowHits = sampleW * 0.14;
+  const minColHits = sampleH * 0.14;
+  const minRowEdge = sampleW * 0.2;
+  const minColEdge = sampleH * 0.2;
+
+  const isRowDoc = (y: number) =>
+    rowFg[y] >= minRowHits || rowEdge[y] >= minRowEdge;
+  const isColDoc = (x: number) =>
+    colFg[x] >= minColHits || colEdge[x] >= minColEdge;
 
   let top = 0;
-  while (top < sampleH - 1 && rowScore[top] < minRowHits) top++;
+  while (top < sampleH - 1 && !isRowDoc(top)) top++;
   let bottom = sampleH - 1;
-  while (bottom > top && rowScore[bottom] < minRowHits) bottom--;
+  while (bottom > top && !isRowDoc(bottom)) bottom--;
 
   let left = 0;
-  while (left < sampleW - 1 && colScore[left] < minColHits) left++;
+  while (left < sampleW - 1 && !isColDoc(left)) left++;
   let right = sampleW - 1;
-  while (right > left && colScore[right] < minColHits) right--;
+  while (right > left && !isColDoc(right)) right--;
+
+  // 3. Snap outer boundaries to strong Sobel card/document edges if border noise bled out
+  const snapRangeY = Math.round(sampleH * 0.25);
+  const snapRangeX = Math.round(sampleW * 0.25);
+
+  if (top <= 2) {
+    let bestY = top;
+    let bestE = minRowEdge;
+    for (let y = 2; y < snapRangeY; y++) {
+      if (rowEdge[y] > bestE) {
+        bestE = rowEdge[y];
+        bestY = y;
+      }
+    }
+    if (bestY > 2) top = bestY;
+  }
+  if (bottom >= sampleH - 3) {
+    let bestY = bottom;
+    let bestE = minRowEdge;
+    for (let y = sampleH - 3; y > sampleH - snapRangeY; y--) {
+      if (rowEdge[y] > bestE) {
+        bestE = rowEdge[y];
+        bestY = y;
+      }
+    }
+    if (bestY < sampleH - 3) bottom = bestY;
+  }
+  if (left <= 2) {
+    let bestX = left;
+    let bestE = minColEdge;
+    for (let x = 2; x < snapRangeX; x++) {
+      if (colEdge[x] > bestE) {
+        bestE = colEdge[x];
+        bestX = x;
+      }
+    }
+    if (bestX > 2) left = bestX;
+  }
+  if (right >= sampleW - 3) {
+    let bestX = right;
+    let bestE = minColEdge;
+    for (let x = sampleW - 3; x > sampleW - snapRangeX; x--) {
+      if (colEdge[x] > bestE) {
+        bestE = colEdge[x];
+        bestX = x;
+      }
+    }
+    if (bestX < sampleW - 3) right = bestX;
+  }
 
   const boxW = (right - left + 1) / sampleW;
   const boxH = (bottom - top + 1) / sampleH;
 
-  // Guard against degenerate tiny crops
-  if (boxW < 0.2 || boxH < 0.2) {
+  if (boxW < 0.18 || boxH < 0.18) {
     return { x: 0, y: 0, w: canvas.width, h: canvas.height };
   }
 
-  // If the entire frame passed (e.g. bright desk), trim 4% outer scanner guide margin
   if (boxW > 0.96 && boxH > 0.96) {
     const mx = Math.round(canvas.width * 0.04);
     const my = Math.round(canvas.height * 0.04);
@@ -132,7 +242,8 @@ export function detectDocumentBounds(
     };
   }
 
-  const pad = 0.015;
+  // Slight 0.6% outer breathing room so rounded corners aren't clipped
+  const pad = 0.006;
   const sx = Math.max(0, Math.floor((left / sampleW - pad) * canvas.width));
   const sy = Math.max(0, Math.floor((top / sampleH - pad) * canvas.height));
   const ex = Math.min(
@@ -149,6 +260,21 @@ export function detectDocumentBounds(
     y: sy,
     w: Math.max(1, ex - sx),
     h: Math.max(1, ey - sy),
+  };
+}
+
+export function detectDocumentPercentBounds(
+  canvas: HTMLCanvasElement
+): PercentCropBounds {
+  if (canvas.width <= 0 || canvas.height <= 0) {
+    return { x: 4, y: 4, width: 92, height: 92 };
+  }
+  const b = detectDocumentBounds(canvas);
+  return {
+    x: Math.round((b.x / canvas.width) * 1000) / 10,
+    y: Math.round((b.y / canvas.height) * 1000) / 10,
+    width: Math.max(10, Math.round((b.w / canvas.width) * 1000) / 10),
+    height: Math.max(10, Math.round((b.h / canvas.height) * 1000) / 10),
   };
 }
 
@@ -187,9 +313,13 @@ function applyDocumentFilter(
 
 export async function processDocumentScan(
   source: string | HTMLCanvasElement,
-  options: { autoCrop?: boolean; style?: ScanStyle } = {}
+  options: {
+    autoCrop?: boolean;
+    style?: ScanStyle;
+    manualPercentBounds?: PercentCropBounds;
+  } = {}
 ): Promise<Blob> {
-  const { autoCrop = true, style = "magic" } = options;
+  const { autoCrop = true, style = "magic", manualPercentBounds } = options;
 
   let srcCanvas: HTMLCanvasElement;
   if (typeof source === "string") {
@@ -204,9 +334,36 @@ export async function processDocumentScan(
     srcCanvas = source;
   }
 
-  const bounds = autoCrop
-    ? detectDocumentBounds(srcCanvas)
-    : { x: 0, y: 0, w: srcCanvas.width, h: srcCanvas.height };
+  let bounds: DocBounds;
+  if (manualPercentBounds) {
+    const x = Math.max(
+      0,
+      Math.round((manualPercentBounds.x / 100) * srcCanvas.width)
+    );
+    const y = Math.max(
+      0,
+      Math.round((manualPercentBounds.y / 100) * srcCanvas.height)
+    );
+    const w = Math.max(
+      1,
+      Math.min(
+        srcCanvas.width - x,
+        Math.round((manualPercentBounds.width / 100) * srcCanvas.width)
+      )
+    );
+    const h = Math.max(
+      1,
+      Math.min(
+        srcCanvas.height - y,
+        Math.round((manualPercentBounds.height / 100) * srcCanvas.height)
+      )
+    );
+    bounds = { x, y, w, h };
+  } else if (autoCrop) {
+    bounds = detectDocumentBounds(srcCanvas);
+  } else {
+    bounds = { x: 0, y: 0, w: srcCanvas.width, h: srcCanvas.height };
+  }
 
   const outCanvas = document.createElement("canvas");
   outCanvas.width = bounds.w;

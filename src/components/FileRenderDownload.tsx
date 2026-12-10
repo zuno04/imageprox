@@ -3,6 +3,8 @@ import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import {
   Download,
   Eye,
@@ -17,6 +19,8 @@ import {
   FileDown,
   Presentation,
   MoreHorizontal,
+  Check,
+  X,
 } from "lucide-react";
 import { generateZip } from "@/lib/jzip";
 import { exportImagesToPdf } from "@/lib/pdfExport";
@@ -28,6 +32,7 @@ import {
 import { generateSmartNameAndAlt } from "@/lib/aiNaming";
 import {
   buildSavingsCard,
+  copyImageFileToClipboard,
   dataUrlToFile,
   shareFiles,
 } from "@/lib/share";
@@ -86,8 +91,19 @@ const FileRenderDownload: React.FC<FileRenderDownloadProps> = ({
   const [comparisonIndex, setComparisonIndex] = useState<number | null>(null);
   const [responsiveIndex, setResponsiveIndex] = useState<number | null>(null);
   const [expandedToolsIndex, setExpandedToolsIndex] = useState<number | null>(null);
+  const [editingIndex, setEditingIndex] = useState<number | null>(null);
+  const [editingName, setEditingName] = useState("");
+  const [exportBaseName, setExportBaseName] = useState("imageprox-export");
+  const [shareTarget, setShareTarget] = useState<ConvertedImage | null>(null);
   const [viewMode, setViewMode] = useState<ViewMode>(
     loadFromLocalStorage<ViewMode>("downloadViewMode") || "list"
+  );
+
+  const normalizedExportBase = (
+    exportBaseName
+      .trim()
+      .replace(/\.(zip|pdf|pptx)$/i, "")
+      .replace(/[/\\?%*:|"<>]/g, "-") || "imageprox-export"
   );
 
   // Add IDs to converted images for selection
@@ -138,7 +154,7 @@ const FileRenderDownload: React.FC<FileRenderDownloadProps> = ({
     if (converted.length > 0) {
       toast.info(t("toast.downloadStarted"));
       try {
-        await generateZip(converted);
+        await generateZip(converted, `${normalizedExportBase}.zip`);
         toast.success(t("toast.downloadComplete"));
       } catch {
         toast.error(t("toast.copyError"));
@@ -201,7 +217,7 @@ const FileRenderDownload: React.FC<FileRenderDownloadProps> = ({
     if (target.length === 0) return;
     toast.info(t("toast.downloadStarted"));
     try {
-      await exportImagesToPdf(target);
+      await exportImagesToPdf(target, `${normalizedExportBase}.pdf`);
       toast.success(t("export.pdfReady"));
     } catch {
       toast.error(t("export.pdfError"));
@@ -217,11 +233,24 @@ const FileRenderDownload: React.FC<FileRenderDownloadProps> = ({
     if (target.length === 0) return;
     toast.info(t("toast.downloadStarted"));
     try {
-      await exportImagesToPptx(target);
+      await exportImagesToPptx(target, `${normalizedExportBase}.pptx`);
       toast.success(t("export.pptxReady"));
     } catch {
       toast.error(t("export.pptxError"));
     }
+  };
+
+  const commitInlineRename = (index: number, currentName: string) => {
+    const trimmed = editingName.trim().replace(/[/\\?%*:|"<>]/g, "-");
+    if (!trimmed) {
+      setEditingIndex(null);
+      return;
+    }
+    const origExt = currentName.match(/\.[^/.]+$/)?.[0] ?? "";
+    const hasExt = /\.[a-z0-9]{2,5}$/i.test(trimmed);
+    const nextName = hasExt ? trimmed : `${trimmed}${origExt}`;
+    onSmartRename?.(index, nextName);
+    setEditingIndex(null);
   };
 
   const downloadSelected = async () => {
@@ -283,7 +312,33 @@ const FileRenderDownload: React.FC<FileRenderDownloadProps> = ({
       [dataUrlToFile(image.image_data, image.image_name)],
       image.image_name
     );
-    if (outcome === "unsupported") toast.error(t("toast.shareUnsupported"));
+    if (outcome === "unsupported") {
+      // Open cross-platform Share Sheet (desktop & browsers without Web Share Level 2)
+      setShareTarget(image);
+    }
+  };
+
+  const handleShareToPlatform = async (
+    platform: "whatsapp" | "telegram" | "facebook"
+  ) => {
+    if (!shareTarget) return;
+    const file = dataUrlToFile(shareTarget.image_data, shareTarget.image_name);
+    const copied = await copyImageFileToClipboard(file);
+    if (copied) {
+      toast.success("Image copied! Paste (Ctrl+V) in the app to send.");
+    } else {
+      toast.info("Download the image below and attach it in the app.");
+    }
+    const shareText = encodeURIComponent(
+      `Optimized with ImageProx (${shareTarget.image_name}) — https://imageprox.vercel.app/`
+    );
+    const appUrl = encodeURIComponent("https://imageprox.vercel.app/");
+    const urls = {
+      whatsapp: `https://wa.me/?text=${shareText}`,
+      telegram: `https://t.me/share/url?url=${appUrl}&text=${shareText}`,
+      facebook: `https://www.facebook.com/sharer/sharer.php?u=${appUrl}`,
+    };
+    window.open(urls[platform], "_blank", "noopener,noreferrer");
   };
 
   const handleShareCard = async () => {
@@ -501,16 +556,76 @@ const FileRenderDownload: React.FC<FileRenderDownloadProps> = ({
                           className="w-14 h-14 rounded-lg object-cover border shrink-0 cursor-pointer"
                         />
                         <div className="min-w-0 flex-1">
-                          <a
-                            download={image.image_name}
-                            href={image.image_data}
-                            title={t("downloadResults.downloadTitle", {
-                              fileName: image.image_name,
-                            })}
-                            className="text-sm font-semibold text-primary hover:underline truncate block"
-                          >
-                            {image.image_name}
-                          </a>
+                          {editingIndex === index ? (
+                            <div className="flex items-center gap-1.5">
+                              <Input
+                                value={editingName}
+                                onChange={(e) => setEditingName(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === "Enter") {
+                                    e.preventDefault();
+                                    commitInlineRename(index, image.image_name);
+                                  } else if (e.key === "Escape") {
+                                    setEditingIndex(null);
+                                  }
+                                }}
+                                className="h-9 text-xs"
+                                aria-label={t("rename.title")}
+                                autoFocus
+                              />
+                              <Button
+                                type="button"
+                                size="icon"
+                                variant="default"
+                                className="h-9 w-9 shrink-0"
+                                onClick={() =>
+                                  commitInlineRename(index, image.image_name)
+                                }
+                                aria-label="Save filename"
+                              >
+                                <Check size={14} aria-hidden="true" />
+                              </Button>
+                              <Button
+                                type="button"
+                                size="icon"
+                                variant="ghost"
+                                className="h-9 w-9 shrink-0"
+                                onClick={() => setEditingIndex(null)}
+                                aria-label={t("preview.close")}
+                              >
+                                <X size={14} aria-hidden="true" />
+                              </Button>
+                            </div>
+                          ) : (
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <a
+                                download={image.image_name}
+                                href={image.image_data}
+                                title={t("downloadResults.downloadTitle", {
+                                  fileName: image.image_name,
+                                })}
+                                className="text-sm font-semibold text-primary hover:underline truncate flex-1"
+                              >
+                                {image.image_name}
+                              </a>
+                              {onSmartRename && (
+                                <Button
+                                  type="button"
+                                  size="icon"
+                                  variant="ghost"
+                                  className="h-8 w-8 shrink-0 text-muted-foreground hover:text-foreground"
+                                  onClick={() => {
+                                    setEditingIndex(index);
+                                    setEditingName(image.image_name);
+                                  }}
+                                  aria-label={`Rename ${image.image_name}`}
+                                  title={t("rename.title")}
+                                >
+                                  <PenLine size={14} aria-hidden="true" />
+                                </Button>
+                              )}
+                            </div>
+                          )}
                           <div className="flex items-center gap-2 text-xs text-muted-foreground mt-1 tabular-nums flex-wrap">
                             {origBytes > 0 && (
                               <span>{formatBytes(origBytes)} →</span>
@@ -651,6 +766,23 @@ const FileRenderDownload: React.FC<FileRenderDownloadProps> = ({
             </>
           )}
 
+          {/* Custom Export Filename (ZIP / PDF / PPTX) */}
+          <div className="space-y-1.5 pt-1">
+            <Label
+              htmlFor="export-base-name"
+              className="text-xs text-muted-foreground"
+            >
+              Export filename (.zip / .pdf / .pptx)
+            </Label>
+            <Input
+              id="export-base-name"
+              value={exportBaseName}
+              onChange={(e) => setExportBaseName(e.target.value)}
+              placeholder="imageprox-export"
+              className="h-10 text-sm"
+            />
+          </div>
+
           {/* Download buttons */}
           <div className="flex flex-wrap gap-2">
             <Button
@@ -699,6 +831,90 @@ const FileRenderDownload: React.FC<FileRenderDownloadProps> = ({
               {t("export.pptxButton")}
             </Button>
           </div>
+
+          {/* Cross-platform Share Dialog (Desktop & fallback when OS file-share is unavailable) */}
+          <Dialog
+            open={shareTarget !== null}
+            onOpenChange={(open) => {
+              if (!open) setShareTarget(null);
+            }}
+          >
+            <DialogContent className="sm:max-w-md">
+              <DialogHeader>
+                <DialogTitle className="flex items-center gap-2">
+                  <Share2 size={18} aria-hidden="true" />
+                  Share Image
+                </DialogTitle>
+              </DialogHeader>
+              {shareTarget && (
+                <div className="space-y-4">
+                  <div className="flex items-center gap-3 p-2.5 rounded-lg border bg-muted/30">
+                    <img
+                      src={shareTarget.image_data}
+                      alt={shareTarget.image_name}
+                      className="w-14 h-14 rounded-md object-cover border shrink-0"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-medium truncate">
+                        {shareTarget.image_name}
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        Copy &amp; paste directly into WhatsApp, Telegram, Discord, or Facebook.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <Button
+                      type="button"
+                      variant="default"
+                      className="min-h-11"
+                      onClick={() => copyImageToClipboard(shareTarget)}
+                    >
+                      <Copy size={16} className="mr-1.5" aria-hidden="true" />
+                      Copy Image
+                    </Button>
+                    <Button variant="outline" className="min-h-11" asChild>
+                      <a
+                        download={shareTarget.image_name}
+                        href={shareTarget.image_data}
+                      >
+                        <Download size={16} className="mr-1.5" aria-hidden="true" />
+                        Save File
+                      </a>
+                    </Button>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2 pt-1 border-t">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="min-h-10 text-xs"
+                      onClick={() => handleShareToPlatform("whatsapp")}
+                    >
+                      WhatsApp
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="min-h-10 text-xs"
+                      onClick={() => handleShareToPlatform("telegram")}
+                    >
+                      Telegram
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="min-h-10 text-xs"
+                      onClick={() => handleShareToPlatform("facebook")}
+                    >
+                      Facebook
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </DialogContent>
+          </Dialog>
 
           {/* Responsive sizes dialog */}
           <Dialog
