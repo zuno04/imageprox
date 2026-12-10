@@ -562,6 +562,18 @@ export async function testByokConnection(
       message: "Enter a valid http(s) endpoint URL before testing.",
     };
   }
+  if (
+    id === "custom" &&
+    /integrate\.api\.nvidia\.com/i.test(endpoint) &&
+    !key.startsWith("nvapi-") &&
+    !key.includes(".")
+  ) {
+    return {
+      ok: false,
+      message:
+        "Saved/entered key does not start with 'nvapi-'. Click Clear, then paste an 'nvapi-...' key from build.nvidia.com (Get API Key).",
+    };
+  }
   if (!selectedModel) {
     return {
       ok: false,
@@ -673,6 +685,17 @@ export async function verifyByokKeyDetailed(
       const chatEndpoint = resolveByokEndpoint("custom");
       if (!/^https?:\/\/.+/i.test(chatEndpoint)) {
         return { ok: false, reason: "Invalid endpoint URL." };
+      }
+      if (
+        /integrate\.api\.nvidia\.com/i.test(chatEndpoint) &&
+        !key.startsWith("nvapi-") &&
+        !key.includes(".")
+      ) {
+        return {
+          ok: false,
+          reason:
+            "NVIDIA NIM requires an 'nvapi-...' key from build.nvidia.com (View Code -> Get API Key), not an NGC legacy key.",
+        };
       }
       const modelsUrl = deriveModelsUrl(chatEndpoint);
       if (modelsUrl) {
