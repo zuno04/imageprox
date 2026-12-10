@@ -4,6 +4,11 @@ import { processDocumentScan } from "@/lib/docScanner";
 import { isOnDeviceAiSupported } from "@/lib/aiNaming";
 import { translateText } from "@/lib/translator";
 import { parseSlashCommands } from "@/lib/aiCommands";
+import {
+  editImageWithConnectedAi,
+  isAiAccountConnected,
+  planWithConnectedAi,
+} from "@/lib/aiOAuth";
 import type { ProcessingOptions } from "@/types";
 
 export type CropAspectPreset = "square" | "portrait" | "landscape" | "story";
@@ -128,6 +133,18 @@ export async function enhanceFiles(
   opts: RestoreOptions
 ): Promise<File[]> {
   return Promise.all(files.map((file) => restoreImageFile(file, opts)));
+}
+
+/**
+ * Runs generative image editing/restoration via the user's OAuth-connected AI session.
+ */
+export async function runConnectedAiEditOnFiles(
+  files: File[],
+  instruction: string
+): Promise<File[]> {
+  return Promise.all(
+    files.map((file) => editImageWithConnectedAi(file, instruction))
+  );
 }
 
 /**
@@ -443,9 +460,11 @@ export async function planStudioTask(
     imageCount: number;
     convertedCount: number;
     language?: string;
+    firstFile?: File;
   }
 ): Promise<StudioAgentPlan> {
   const userLang = context.language || "en";
+  const connected = isAiAccountConnected();
 
   // 0. Trending slash commands (/studioquality, /identitylock, /upscale, /cleanup, etc.)
   const slash = parseSlashCommands(prompt, context.imageCount);
@@ -453,11 +472,20 @@ export async function planStudioTask(
     const localized = await localizePlan(slash.mergedPlan, userLang);
     return {
       ...localized,
+      nanoBananaPrompt: connected ? slash.combinedUniversalPrompt : undefined,
       universalPrompt: slash.combinedUniversalPrompt,
     };
   }
 
   const englishPrompt = await translateText(prompt, "auto", "en");
+
+  // Tier 1: OAuth-connected in-app AI (Gemini, ChatGPT, Claude, Qwen, DeepSeek, Grok, Meta)
+  if (connected && context.imageCount > 0) {
+    const aiPlan = await planWithConnectedAi(englishPrompt, context);
+    if (aiPlan) {
+      return localizePlan(aiPlan, userLang);
+    }
+  }
 
   const fallback = deterministicPlan(
     englishPrompt,

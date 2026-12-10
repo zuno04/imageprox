@@ -52,6 +52,7 @@ import {
 import { createSampleStudioPhoto } from "./lib/sampleImage";
 import { applyPreset, DEFAULT_OPTIONS } from "./lib/presets";
 import { AI_SLASH_COMMANDS } from "./lib/aiCommands";
+import { handleAiOAuthCallbackIfPresent } from "./lib/aiOAuth";
 import {
   loadOrganism,
   recordOrganismExperience,
@@ -113,6 +114,18 @@ function App() {
   const processRef = useRef<(() => void) | null>(null);
   const downloadAllRef = useRef<(() => void) | null>(null);
   const toggleViewRef = useRef<(() => void) | null>(null);
+
+  // Complete OAuth PKCE AI login if returning from authorization redirect
+  useEffect(() => {
+    void handleAiOAuthCallbackIfPresent().then((ok) => {
+      if (ok) {
+        setAssistantOpen(true);
+        toast.success(
+          "AI Account connected! Choose Gemini, ChatGPT, Claude, Qwen, DeepSeek, Grok, or Meta in ProxBot AI."
+        );
+      }
+    });
+  }, []);
 
   // Restore last active workspace from IndexedDB on mount
   useEffect(() => {

@@ -13,6 +13,8 @@ import {
   ExternalLink,
   Copy,
   Slash,
+  LogIn,
+  LogOut,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -22,12 +24,22 @@ import {
   smartCropFiles,
   enhanceFiles,
   scanDocumentFiles,
+  runConnectedAiEditOnFiles,
 } from "@/lib/studioAgent";
 import {
   AI_SLASH_COMMANDS,
   EXTERNAL_AI_PLATFORMS,
   type ExternalAiPlatform,
 } from "@/lib/aiCommands";
+import {
+  CONNECTED_AI_MODELS,
+  disconnectAiAccount,
+  getSelectedAiModelId,
+  isAiAccountConnected,
+  setSelectedAiModelId,
+  startAiOAuthLogin,
+  type ConnectedModelId,
+} from "@/lib/aiOAuth";
 import { copyImageFileToClipboard } from "@/lib/share";
 import { exportImagesToPdf } from "@/lib/pdfExport";
 import { exportImagesToPptx } from "@/lib/pptxExport";
@@ -82,6 +94,12 @@ const StudioAssistant: React.FC<StudioAssistantProps> = ({
   const [busy, setBusy] = useState(false);
   const [aiLauncherOpen, setAiLauncherOpen] = useState(false);
   const [lastPrompt, setLastPrompt] = useState("");
+  const [oauthConnected, setOauthConnected] = useState(() =>
+    isAiAccountConnected()
+  );
+  const [selectedModel, setSelectedModel] = useState<ConnectedModelId>(() =>
+    getSelectedAiModelId()
+  );
 
   const [messages, setMessages] = useState<Message[]>(() => {
     const evolvedChips = loadOrganism()
@@ -111,7 +129,13 @@ const StudioAssistant: React.FC<StudioAssistantProps> = ({
   const sendPromptRef = useRef<(text: string) => Promise<void>>(async () => {});
   const hasOnDeviceAi = isOnDeviceAiSupported();
 
-  // Live slash-command autocomplete when typing "/"
+  useEffect(() => {
+    if (open) {
+      setOauthConnected(isAiAccountConnected());
+      setSelectedModel(getSelectedAiModelId());
+    }
+  }, [open]);
+
   const slashMatches = useMemo(() => {
     const trimmed = input.trimStart();
     if (!trimmed.startsWith("/")) return [];
@@ -141,6 +165,10 @@ const StudioAssistant: React.FC<StudioAssistantProps> = ({
 
   if (!open) return null;
 
+  const activeModelInfo =
+    CONNECTED_AI_MODELS.find((m) => m.id === selectedModel) ??
+    CONNECTED_AI_MODELS[0];
+
   const openExternalAiWindow = async (
     target: ExternalAiPlatform,
     promptOverride?: string
@@ -150,7 +178,7 @@ const StudioAssistant: React.FC<StudioAssistantProps> = ({
       const copied = await copyImageFileToClipboard(files[0]);
       if (copied) {
         toast.success(
-          `Image copied! Paste (Ctrl+V) in ${target.name} to edit with your account.`
+          `Image copied! Paste (Ctrl+V) in ${target.name} to edit.`
         );
       } else {
         toast.info(`Opening ${target.name} — attach your image there.`);
@@ -171,7 +199,9 @@ const StudioAssistant: React.FC<StudioAssistantProps> = ({
   const copyUniversalPrompt = async (text: string) => {
     try {
       await navigator.clipboard.writeText(text);
-      toast.success("Universal prompt copied! Works in Gemini, ChatGPT, Claude, Grok, Meta AI, Qwen & DeepSeek.");
+      toast.success(
+        "Universal prompt copied! Works in Gemini, ChatGPT, Claude, Grok, Meta AI, Qwen & DeepSeek."
+      );
     } catch {
       toast.error("Could not copy prompt.");
     }
@@ -196,6 +226,7 @@ const StudioAssistant: React.FC<StudioAssistantProps> = ({
         imageCount: files.length,
         convertedCount: convertedImages.length,
         language: i18n.resolvedLanguage || i18n.language || "en",
+        firstFile: files[0],
       });
 
       if (plan.needsFiles) {
@@ -224,7 +255,22 @@ const StudioAssistant: React.FC<StudioAssistantProps> = ({
           workingFiles = await smartCropFiles(workingFiles, plan.smartCrop);
           edited = true;
         }
-        if (plan.enhance) {
+        if (plan.nanoBananaPrompt && isAiAccountConnected()) {
+          try {
+            workingFiles = await runConnectedAiEditOnFiles(
+              workingFiles,
+              plan.nanoBananaPrompt
+            );
+            edited = true;
+          } catch {
+            // Fall back to local Canvas DSP if generative model fails
+            workingFiles = await enhanceFiles(
+              workingFiles,
+              plan.enhance ?? { autoColor: true, deblur: true, denoise: true }
+            );
+            edited = true;
+          }
+        } else if (plan.enhance) {
           workingFiles = await enhanceFiles(workingFiles, plan.enhance);
           edited = true;
         }
@@ -271,7 +317,9 @@ const StudioAssistant: React.FC<StudioAssistantProps> = ({
           quickReplies: plan.quickReplies,
           universalPrompt: plan.universalPrompt,
           externalPrompt:
-            plan.universalPrompt || (plan.suggestConnectGemini ? trimmed : undefined),
+            !oauthConnected && (plan.universalPrompt || plan.suggestConnectGemini)
+              ? plan.universalPrompt || trimmed
+              : undefined,
           executed: didExecute,
         },
       ]);
@@ -313,21 +361,30 @@ const StudioAssistant: React.FC<StudioAssistantProps> = ({
             <p className="text-sm font-semibold truncate">{t("bot.title")}</p>
             <p className="text-[11px] text-muted-foreground flex items-center gap-1 truncate">
               <ShieldCheck size={11} aria-hidden="true" />
-              {hasOnDeviceAi ? t("bot.modeOnDevice") : t("bot.modeLocalNlu")}
+              {oauthConnected
+                ? `${activeModelInfo.label} (OAuth Connected)`
+                : hasOnDeviceAi
+                  ? t("bot.modeOnDevice")
+                  : t("bot.modeLocalNlu")}
             </p>
           </div>
         </div>
         <div className="flex items-center gap-1 shrink-0">
           <Button
             type="button"
-            variant={aiLauncherOpen ? "secondary" : "outline"}
+            variant={oauthConnected ? "secondary" : "outline"}
             size="sm"
-            className="h-9 px-2.5 text-[11px] gap-1"
+            className="h-9 px-2.5 text-[11px] gap-1.5"
             onClick={() => setAiLauncherOpen((v) => !v)}
-            title="Open your logged-in AI account (Gemini, ChatGPT, Claude, Qwen, DeepSeek, Meta AI, Grok)"
+            title="Connect AI Account (OAuth) or select Gemini, ChatGPT, Claude, Qwen, DeepSeek, Grok, Meta"
           >
-            <ExternalLink size={12} aria-hidden="true" />
-            <span>Open AI</span>
+            <span
+              className={`w-2 h-2 rounded-full ${
+                oauthConnected ? "bg-emerald-500" : "bg-amber-400"
+              }`}
+              aria-hidden="true"
+            />
+            <span>{oauthConnected ? activeModelInfo.label : "Connect AI"}</span>
           </Button>
           <Button
             type="button"
@@ -343,28 +400,107 @@ const StudioAssistant: React.FC<StudioAssistantProps> = ({
       </div>
 
       {aiLauncherOpen && (
-        <div className="p-3 border-b bg-muted/40 space-y-2 text-xs">
-          <p className="font-semibold">
-            Continue in your AI account (no API key needed)
-          </p>
-          <p className="text-[11px] text-muted-foreground">
-            Copies your active image to clipboard and opens your chosen AI window so you can paste &amp; edit directly.
-          </p>
-          <div className="flex flex-wrap gap-1.5">
-            {EXTERNAL_AI_PLATFORMS.map((target) => (
+        <div className="p-3 border-b bg-muted/40 space-y-2.5 text-xs">
+          {oauthConnected ? (
+            <>
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold text-emerald-600 dark:text-emerald-400">
+                  In-App AI Connected (OAuth)
+                </span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  className="h-7 px-2 text-[11px] text-destructive gap-1"
+                  onClick={() => {
+                    disconnectAiAccount();
+                    setOauthConnected(false);
+                    toast.info("Disconnected AI account.");
+                  }}
+                >
+                  <LogOut size={11} aria-hidden="true" />
+                  Disconnect
+                </Button>
+              </div>
+              <p className="text-[11px] text-muted-foreground">
+                Active AI brain for ProxBot NLU &amp; Studio:
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {CONNECTED_AI_MODELS.map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => {
+                      setSelectedModel(m.id);
+                      setSelectedAiModelId(m.id);
+                      toast.success(`ProxBot switched to ${m.label}`);
+                    }}
+                    className={`px-2.5 py-1 rounded-md border text-[11px] font-medium transition-colors ${
+                      selectedModel === m.id
+                        ? "bg-primary text-primary-foreground border-primary"
+                        : "bg-background hover:bg-muted"
+                    }`}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+            </>
+          ) : (
+            <>
+              <p className="font-semibold">
+                Select AI Brain for ProxBot NLU (No API key)
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {CONNECTED_AI_MODELS.map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => {
+                      setSelectedModel(m.id);
+                      setSelectedAiModelId(m.id);
+                    }}
+                    className={`px-2.5 py-1 rounded-md border text-[11px] font-medium transition-colors ${
+                      selectedModel === m.id
+                        ? "bg-primary text-primary-foreground border-primary"
+                        : "bg-background hover:bg-muted"
+                    }`}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
               <Button
-                key={target.id}
                 type="button"
                 size="sm"
-                variant="outline"
-                className="h-8 text-[11px] gap-1 px-2.5"
-                onClick={() => openExternalAiWindow(target)}
+                className="w-full min-h-9 gap-1.5"
+                onClick={() => void startAiOAuthLogin()}
               >
-                <ExternalLink size={11} aria-hidden="true" />
-                {target.name}
+                <LogIn size={14} aria-hidden="true" />
+                Connect {activeModelInfo.label} via OAuth (No API Key)
               </Button>
-            ))}
-          </div>
+              <div className="pt-1.5 border-t space-y-1.5">
+                <p className="text-[10px] text-muted-foreground">
+                  Or open in external tab (copies image to clipboard):
+                </p>
+                <div className="flex flex-wrap gap-1">
+                  {EXTERNAL_AI_PLATFORMS.map((target) => (
+                    <Button
+                      key={target.id}
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-7 text-[10px] gap-1 px-2"
+                      onClick={() => openExternalAiWindow(target)}
+                    >
+                      <ExternalLink size={10} aria-hidden="true" />
+                      {target.name}
+                    </Button>
+                  ))}
+                </div>
+              </div>
+            </>
+          )}
         </div>
       )}
 
