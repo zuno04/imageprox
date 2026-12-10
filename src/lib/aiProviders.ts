@@ -38,9 +38,9 @@ export const BYOK_PROVIDERS: ByokProviderInfo[] = [
     placeholder: "AIza...",
     supportsVision: true,
     supportsImageEdit: true,
-    defaultModel: "gemini-2.5-flash",
+    defaultModel: "gemini-4-hydrogen",
     endpoint:
-      "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
+      "https://generativelanguage.googleapis.com/v1beta/models/gemini-4-hydrogen:generateContent",
     tierLabel: "Free tier available",
     isFreeTier: true,
     steps: [
@@ -143,6 +143,201 @@ export const BYOK_PROVIDERS: ByokProviderInfo[] = [
 ];
 
 const ACTIVE_BYOK_PROVIDER_KEY = "imageprox_active_byok_provider";
+const BYOK_MODEL_PREFIX = "imageprox_byok_model_";
+
+export interface AvailableModelInfo {
+  id: string;
+  displayName: string;
+  description?: string;
+  isFree?: boolean;
+}
+
+const CURATED_MODELS: Record<ByokProviderId, AvailableModelInfo[]> = {
+  gemini: [
+    {
+      id: "gemini-4-hydrogen",
+      displayName: "Gemini 4 Hydrogen",
+      description: "Free-tier default NLU & vision model",
+      isFree: true,
+    },
+    {
+      id: "gemini-3.5-flash-lite",
+      displayName: "Gemini 3.5 Flash-Lite",
+      description: "Ultra-fast lightweight free-tier model",
+      isFree: true,
+    },
+    {
+      id: "gemini-3.8-flash",
+      displayName: "Gemini 3.8 Flash",
+      description: "Balanced reasoning & multimodal (free tier)",
+      isFree: true,
+    },
+    {
+      id: "gemini-2.5-flash-image",
+      displayName: "Nano Banana (2.5 Flash Image)",
+      description: "Image restoration & editing",
+      isFree: true,
+    },
+  ],
+  openai: [
+    { id: "gpt-4o-mini", displayName: "GPT-4o mini", description: "Fast & low-cost" },
+    { id: "gpt-4.1-mini", displayName: "GPT-4.1 mini", description: "Updated mini reasoning" },
+    { id: "gpt-4o", displayName: "GPT-4o", description: "Full multimodal flagship" },
+  ],
+  claude: [
+    { id: "claude-3-5-haiku-latest", displayName: "Claude 3.5 Haiku", description: "Fast & economical" },
+    { id: "claude-3-5-sonnet-latest", displayName: "Claude 3.5 Sonnet", description: "Balanced vision & NLU" },
+    { id: "claude-3-7-sonnet-latest", displayName: "Claude 3.7 Sonnet", description: "Advanced reasoning" },
+  ],
+  qwen: [
+    { id: "qwen-plus", displayName: "Qwen Plus", description: "Free starter quota available", isFree: true },
+    { id: "qwen-turbo", displayName: "Qwen Turbo", description: "Fast & lightweight", isFree: true },
+    { id: "qwen-vl-max", displayName: "Qwen VL Max", description: "Vision-language model" },
+  ],
+  deepseek: [
+    { id: "deepseek-chat", displayName: "DeepSeek Chat", description: "Fast general NLU" },
+    { id: "deepseek-reasoner", displayName: "DeepSeek Reasoner", description: "Deep reasoning" },
+  ],
+  grok: [
+    { id: "grok-3-mini", displayName: "Grok 3 Mini", description: "Fast & economical" },
+    { id: "grok-3", displayName: "Grok 3", description: "Full flagship model" },
+  ],
+};
+
+export function getCuratedModels(id: ByokProviderId): AvailableModelInfo[] {
+  return CURATED_MODELS[id] ?? [];
+}
+
+export function getSelectedByokModel(id: ByokProviderId): string {
+  try {
+    const saved = localStorage.getItem(`${BYOK_MODEL_PREFIX}${id}`)?.trim();
+    if (saved) return saved;
+  } catch {
+    // ignore
+  }
+  return getByokProviderInfo(id).defaultModel;
+}
+
+export function setSelectedByokModel(id: ByokProviderId, modelId: string): void {
+  try {
+    const clean = modelId.trim();
+    if (clean) localStorage.setItem(`${BYOK_MODEL_PREFIX}${id}`, clean);
+    else localStorage.removeItem(`${BYOK_MODEL_PREFIX}${id}`);
+  } catch {
+    // ignore
+  }
+}
+
+export async function fetchAvailableModels(
+  id: ByokProviderId,
+  candidateKey?: string
+): Promise<{ models: AvailableModelInfo[]; live: boolean; error?: string }> {
+  const fallback = getCuratedModels(id);
+  const key = (candidateKey?.trim() || (await vaultGetSecret(`byok_${id}`))).trim();
+  if (key.length < 8) {
+    return { models: fallback, live: false };
+  }
+
+  try {
+    if (id === "gemini") {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(
+          key
+        )}&pageSize=100`
+      );
+      if (!res.ok) {
+        const errJson = (await res.json().catch(() => ({}))) as {
+          error?: { message?: string };
+        };
+        return {
+          models: fallback,
+          live: false,
+          error: errJson.error?.message || `HTTP ${res.status}`,
+        };
+      }
+      const data = (await res.json()) as {
+        models?: Array<{
+          name?: string;
+          displayName?: string;
+          description?: string;
+          supportedGenerationMethods?: string[];
+        }>;
+      };
+      const liveModels: AvailableModelInfo[] = (data.models ?? [])
+        .filter((m) =>
+          (m.supportedGenerationMethods ?? []).includes("generateContent")
+        )
+        .map((m) => {
+          const cleanId = (m.name || "").replace(/^models\//, "");
+          const lower = cleanId.toLowerCase();
+          const isFree =
+            /hydrogen|flash|lite|nano|gemma/.test(lower) &&
+            !/pro-preview|ultra/.test(lower);
+          return {
+            id: cleanId,
+            displayName: m.displayName || cleanId,
+            description: m.description,
+            isFree,
+          };
+        })
+        .filter((m) => Boolean(m.id))
+        .sort((a, b) => {
+          if (Boolean(a.isFree) !== Boolean(b.isFree)) return a.isFree ? -1 : 1;
+          return a.id.localeCompare(b.id);
+        });
+
+      return liveModels.length > 0
+        ? { models: liveModels, live: true }
+        : { models: fallback, live: false };
+    }
+
+    if (id === "claude") {
+      return { models: fallback, live: false };
+    }
+
+    const modelsUrl =
+      id === "openai"
+        ? "https://api.openai.com/v1/models"
+        : id === "deepseek"
+        ? "https://api.deepseek.com/models"
+        : id === "grok"
+        ? "https://api.x.ai/v1/models"
+        : "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/models";
+
+    const res = await fetch(modelsUrl, {
+      headers: { Authorization: `Bearer ${key}` },
+    });
+    if (!res.ok) {
+      return { models: fallback, live: false, error: `HTTP ${res.status}` };
+    }
+    const json = (await res.json()) as {
+      data?: Array<{ id?: string }>;
+    };
+    const liveModels: AvailableModelInfo[] = (json.data ?? [])
+      .map((m) => m.id?.trim() || "")
+      .filter(
+        (mid) =>
+          Boolean(mid) &&
+          !/embedding|whisper|tts|dall-e|moderation/i.test(mid)
+      )
+      .map((mid) => ({
+        id: mid,
+        displayName: mid,
+        isFree: /mini|turbo|flash|free/i.test(mid),
+      }))
+      .sort((a, b) => a.id.localeCompare(b.id));
+
+    return liveModels.length > 0
+      ? { models: liveModels, live: true }
+      : { models: fallback, live: false };
+  } catch (err) {
+    return {
+      models: fallback,
+      live: false,
+      error: err instanceof Error ? err.message : "Network error",
+    };
+  }
+}
 
 export function getByokProviderInfo(id: ByokProviderId): ByokProviderInfo {
   return BYOK_PROVIDERS.find((p) => p.id === id) ?? BYOK_PROVIDERS[0];
@@ -187,6 +382,11 @@ export async function saveEncryptedByokKey(
 
 export function removeEncryptedByokKey(id: ByokProviderId): void {
   vaultDeleteSecret(`byok_${id}`);
+  try {
+    localStorage.removeItem(`${BYOK_MODEL_PREFIX}${id}`);
+  } catch {
+    // ignore
+  }
   if (getActiveByokProviderId() === null) {
     setActiveByokProviderId(null);
   }
@@ -207,10 +407,13 @@ export async function testByokConnection(
   }
 
   const info = getByokProviderInfo(id);
+  const selectedModel = getSelectedByokModel(id);
   try {
     if (id === "gemini") {
       const res = await fetch(
-        `${info.endpoint}?key=${encodeURIComponent(key)}`,
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+          selectedModel
+        )}:generateContent?key=${encodeURIComponent(key)}`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -222,7 +425,7 @@ export async function testByokConnection(
       if (res.ok) {
         return {
           ok: true,
-          message: `Connected to ${info.defaultModel} (NLU + Nano Banana ready).`,
+          message: `Connected to ${selectedModel} (NLU + Nano Banana ready).`,
         };
       }
       const errJson = (await res.json().catch(() => ({}))) as {
@@ -245,13 +448,13 @@ export async function testByokConnection(
           "anthropic-dangerous-direct-browser-access": "true",
         },
         body: JSON.stringify({
-          model: info.defaultModel,
+          model: selectedModel,
           max_tokens: 16,
           messages: [{ role: "user", content: "Reply with OK" }],
         }),
       });
       if (res.ok) {
-        return { ok: true, message: `Connected to ${info.defaultModel}.` };
+        return { ok: true, message: `Connected to ${selectedModel}.` };
       }
       return { ok: false, message: `Claude returned HTTP ${res.status}` };
     }
@@ -263,13 +466,13 @@ export async function testByokConnection(
         Authorization: `Bearer ${key}`,
       },
       body: JSON.stringify({
-        model: info.defaultModel,
+        model: selectedModel,
         max_tokens: 16,
         messages: [{ role: "user", content: "Reply with OK" }],
       }),
     });
     if (res.ok) {
-      return { ok: true, message: `Connected to ${info.defaultModel}.` };
+      return { ok: true, message: `Connected to ${selectedModel}.` };
     }
     return {
       ok: false,
@@ -294,9 +497,9 @@ export async function verifyByokKey(
   try {
     if (id === "gemini") {
       const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash?key=${encodeURIComponent(
+        `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(
           key
-        )}`
+        )}&pageSize=1`
       );
       return res.ok;
     }
@@ -424,6 +627,7 @@ export async function planWithActiveByokProvider(
   if (!key) return null;
 
   const info = getByokProviderInfo(providerId);
+  const selectedModel = getSelectedByokModel(providerId);
   const plannerPrompt = `You are ProxBot AI inside ImageProx (client-side image optimizer & AI studio).
 Images loaded: ${context.imageCount}. Processed results: ${context.convertedCount}.
 User request: "${prompt}"
@@ -436,7 +640,14 @@ Rules:
 
   try {
     if (providerId === "gemini") {
-      const geminiModels = ["gemini-2.5-flash", "gemini-2.0-flash"];
+      const geminiModels = Array.from(
+        new Set([
+          selectedModel,
+          "gemini-4-hydrogen",
+          "gemini-3.5-flash-lite",
+          "gemini-3.8-flash",
+        ])
+      );
       const baseParts: Array<Record<string, unknown>> = [{ text: plannerPrompt }];
       if (context.firstFile) {
         try {
@@ -499,7 +710,7 @@ Rules:
           "anthropic-dangerous-direct-browser-access": "true",
         },
         body: JSON.stringify({
-          model: info.defaultModel,
+          model: selectedModel,
           max_tokens: 700,
           messages: [{ role: "user", content }],
         }),
@@ -530,7 +741,7 @@ Rules:
         Authorization: `Bearer ${key}`,
       },
       body: JSON.stringify({
-        model: info.defaultModel,
+        model: selectedModel,
         temperature: 0.2,
         messages: [{ role: "user", content: msgContent }],
       }),
@@ -676,6 +887,7 @@ export async function synthesizeSkillLabelWithAi(
   const key = await vaultGetSecret(`byok_${providerId}`);
   if (!key) return null;
   const info = getByokProviderInfo(providerId);
+  const selectedModel = getSelectedByokModel(providerId);
 
   const ask = `Summarize this image editing command into a 2-4 word skill title (no quotes, no punctuation): "${prompt.slice(
     0,
@@ -685,7 +897,9 @@ export async function synthesizeSkillLabelWithAi(
   try {
     if (providerId === "gemini") {
       const res = await fetch(
-        `${info.endpoint}?key=${encodeURIComponent(key)}`,
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+          selectedModel
+        )}:generateContent?key=${encodeURIComponent(key)}`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -713,7 +927,7 @@ export async function synthesizeSkillLabelWithAi(
           "anthropic-dangerous-direct-browser-access": "true",
         },
         body: JSON.stringify({
-          model: info.defaultModel,
+          model: selectedModel,
           max_tokens: 24,
           messages: [{ role: "user", content: ask }],
         }),
@@ -735,7 +949,7 @@ export async function synthesizeSkillLabelWithAi(
         Authorization: `Bearer ${key}`,
       },
       body: JSON.stringify({
-        model: info.defaultModel,
+        model: selectedModel,
         max_tokens: 24,
         messages: [{ role: "user", content: ask }],
       }),

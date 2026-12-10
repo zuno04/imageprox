@@ -3,7 +3,16 @@ import type { StudioAgentPlan } from "@/lib/studioAgent";
 const TOKEN_KEY = "imageprox_google_gemini_token";
 const EXPIRY_KEY = "imageprox_google_gemini_expiry";
 const GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta/models";
-const GEMINI_TEXT_MODEL = "gemini-2.5-flash";
+function getSelectedGeminiTextModel(): string {
+  try {
+    return (
+      localStorage.getItem("imageprox_byok_model_gemini")?.trim() ||
+      "gemini-4-hydrogen"
+    );
+  } catch {
+    return "gemini-4-hydrogen";
+  }
+}
 const NANO_BANANA_MODEL = "gemini-2.5-flash-image";
 
 interface GoogleTokenResponse {
@@ -194,7 +203,7 @@ Return ONLY valid JSON:
       parts.push({ inlineData: { mimeType: img.mimeType, data: img.data } });
     }
 
-    const res = await fetch(`${GEMINI_API_BASE}/${GEMINI_TEXT_MODEL}:generateContent`, {
+    const res = await fetch(`${GEMINI_API_BASE}/${encodeURIComponent(getSelectedGeminiTextModel())}:generateContent`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",

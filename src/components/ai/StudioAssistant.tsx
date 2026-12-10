@@ -34,15 +34,20 @@ import {
 } from "@/lib/googleGeminiOAuth";
 import {
   BYOK_PROVIDERS,
+  fetchAvailableModels,
   getActiveByokProviderId,
   getByokProviderInfo,
+  getCuratedModels,
+  getSelectedByokModel,
   hasByokKey,
   removeEncryptedByokKey,
   saveEncryptedByokKey,
   setActiveByokProviderId,
+  setSelectedByokModel,
   synthesizeSkillLabelWithAi,
   testByokConnection,
   verifyByokKey,
+  type AvailableModelInfo,
   type ByokProviderId,
   type ByokTestResult,
 } from "@/lib/aiProviders";
@@ -118,6 +123,16 @@ const StudioAssistant: React.FC<StudioAssistantProps> = ({
   const [verifyingByok, setVerifyingByok] = useState(false);
   const [testingByok, setTestingByok] = useState(false);
   const [testResult, setTestResult] = useState<ByokTestResult | null>(null);
+  const [selectedModel, setSelectedModel] = useState<string>(() =>
+    getSelectedByokModel(getActiveByokProviderId() ?? "gemini")
+  );
+  const [availableModels, setAvailableModels] = useState<AvailableModelInfo[]>(
+    () => getCuratedModels(getActiveByokProviderId() ?? "gemini")
+  );
+  const [loadingModels, setLoadingModels] = useState(false);
+  const [modelsLive, setModelsLive] = useState(false);
+  const [modelBrowserOpen, setModelBrowserOpen] = useState(false);
+  const [modelFilter, setModelFilter] = useState("");
 
   const [messages, setMessages] = useState<Message[]>(() => {
     const evolvedChips = loadOrganism()
@@ -516,6 +531,11 @@ const StudioAssistant: React.FC<StudioAssistantProps> = ({
                       onClick={() => {
                         setByokProvider(p.id);
                         setByokKeyInput("");
+                        setSelectedModel(getSelectedByokModel(p.id));
+                        setAvailableModels(getCuratedModels(p.id));
+                        setModelsLive(false);
+                        setModelFilter("");
+                        setTestResult(null);
                         if (hasByokKey(p.id)) {
                           setActiveByokProviderId(p.id);
                           setActiveByok(p.id);
@@ -608,6 +628,11 @@ const StudioAssistant: React.FC<StudioAssistantProps> = ({
                         toast.success(
                           `${getByokProviderInfo(byokProvider).shortName} key encrypted (AES-256-GCM).`
                         );
+                        void fetchAvailableModels(byokProvider, raw).then((res) => {
+                          setAvailableModels(res.models);
+                          setModelsLive(res.live);
+                          setModelBrowserOpen(true);
+                        });
                       } finally {
                         setVerifyingByok(false);
                       }
@@ -637,7 +662,7 @@ const StudioAssistant: React.FC<StudioAssistantProps> = ({
                   )}
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
                   <Button
                     type="button"
                     size="sm"
@@ -666,9 +691,114 @@ const StudioAssistant: React.FC<StudioAssistantProps> = ({
                     ) : (
                       <CheckCircle2 size={11} aria-hidden="true" />
                     )}
-                    Test {getByokProviderInfo(byokProvider).shortName} Connection
+                    Test {getByokProviderInfo(byokProvider).shortName}
                   </Button>
+
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-7 px-2.5 text-[11px] gap-1"
+                    disabled={loadingModels}
+                    onClick={async () => {
+                      const nextOpen = !modelBrowserOpen;
+                      setModelBrowserOpen(nextOpen);
+                      if (nextOpen) {
+                        setLoadingModels(true);
+                        try {
+                          const res = await fetchAvailableModels(
+                            byokProvider,
+                            byokKeyInput.trim() || undefined
+                          );
+                          setAvailableModels(res.models);
+                          setModelsLive(res.live);
+                        } finally {
+                          setLoadingModels(false);
+                        }
+                      }
+                    }}
+                  >
+                    {loadingModels ? (
+                      <Loader2 size={11} className="animate-spin" aria-hidden="true" />
+                    ) : (
+                      <Sparkles size={11} aria-hidden="true" />
+                    )}
+                    Browse Models
+                  </Button>
+
+                  <span className="text-[10px] text-muted-foreground truncate max-w-[160px]" title={selectedModel}>
+                    Model: <strong className="text-foreground">{selectedModel}</strong>
+                  </span>
                 </div>
+
+                {modelBrowserOpen && (
+                  <div className="p-2 rounded-lg border bg-background/90 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10px] font-medium text-muted-foreground">
+                        {modelsLive
+                          ? "Live models from your API key (free models first)"
+                          : "Curated models (encrypt or enter a key to fetch live list)"}
+                      </span>
+                    </div>
+                    {availableModels.length > 4 && (
+                      <Input
+                        value={modelFilter}
+                        onChange={(e) => setModelFilter(e.target.value)}
+                        placeholder="Filter models (e.g. flash, hydrogen, lite)..."
+                        className="h-7 text-[11px]"
+                        aria-label="Filter available models"
+                      />
+                    )}
+                    <div className="max-h-36 overflow-y-auto space-y-1 pr-0.5">
+                      {availableModels
+                        .filter((m) => {
+                          const q = modelFilter.trim().toLowerCase();
+                          if (!q) return true;
+                          return (
+                            m.id.toLowerCase().includes(q) ||
+                            m.displayName.toLowerCase().includes(q)
+                          );
+                        })
+                        .map((m) => {
+                          const active = selectedModel === m.id;
+                          return (
+                            <button
+                              key={m.id}
+                              type="button"
+                              onClick={() => {
+                                setSelectedByokModel(byokProvider, m.id);
+                                setSelectedModel(m.id);
+                                setTestResult(null);
+                                toast.success(`Selected model: ${m.id}`);
+                              }}
+                              className={`w-full text-left px-2 py-1.5 rounded border text-[10px] flex items-center justify-between gap-2 transition-colors ${
+                                active
+                                  ? "bg-primary/10 border-primary text-foreground"
+                                  : "bg-background hover:bg-muted/60 border-border/60"
+                              }`}
+                            >
+                              <div className="min-w-0">
+                                <div className="font-medium truncate">{m.displayName}</div>
+                                <div className="text-[9px] text-muted-foreground truncate">
+                                  {m.id}
+                                </div>
+                              </div>
+                              <div className="flex items-center gap-1 shrink-0">
+                                {m.isFree && (
+                                  <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 font-semibold text-[9px]">
+                                    Free
+                                  </span>
+                                )}
+                                {active && (
+                                  <CheckCircle2 size={12} className="text-primary" aria-hidden="true" />
+                                )}
+                              </div>
+                            </button>
+                          );
+                        })}
+                    </div>
+                  </div>
+                )}
 
                 {testResult && (
                   <p
