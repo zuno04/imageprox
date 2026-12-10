@@ -625,13 +625,14 @@ export async function testByokConnection(
     const errJson = (await res.json().catch(() => ({}))) as {
       error?: { message?: string };
       message?: string;
+      detail?: string;
     };
+    const detail = errJson.error?.message || errJson.message || errJson.detail;
     return {
       ok: false,
-      message:
-        errJson.error?.message ||
-        errJson.message ||
-        `${info.shortName} returned HTTP ${res.status}`,
+      message: detail
+        ? `${info.shortName} HTTP ${res.status}: ${detail}`
+        : `${info.shortName} returned HTTP ${res.status}`,
     };
   } catch (err) {
     return {
