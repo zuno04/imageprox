@@ -357,7 +357,9 @@ export async function fetchAvailableModels(
   candidateKey?: string
 ): Promise<{ models: AvailableModelInfo[]; live: boolean; error?: string }> {
   const fallback = getCuratedModels(id);
-  const key = (candidateKey?.trim() || (await vaultGetSecret(`byok_${id}`))).trim();
+  const key = normalizeApiKey(
+    candidateKey?.trim() || (await vaultGetSecret(`byok_${id}`))
+  );
   if (key.length < 8) {
     return { models: fallback, live: false };
   }
@@ -503,11 +505,19 @@ export function hasByokKey(id: ByokProviderId): boolean {
   return vaultHasSecret(`byok_${id}`);
 }
 
+function normalizeApiKey(raw: string): string {
+  return raw
+    .trim()
+    .replace(/^bearer\s+/i, "")
+    .replace(/^["']+|["']+$/g, "")
+    .trim();
+}
+
 export async function saveEncryptedByokKey(
   id: ByokProviderId,
   apiKey: string
 ): Promise<boolean> {
-  const ok = await vaultSetSecret(`byok_${id}`, apiKey);
+  const ok = await vaultSetSecret(`byok_${id}`, normalizeApiKey(apiKey));
   if (ok) setActiveByokProviderId(id);
   return ok;
 }
@@ -536,7 +546,9 @@ export async function testByokConnection(
   id: ByokProviderId,
   candidateKey?: string
 ): Promise<ByokTestResult> {
-  const key = (candidateKey?.trim() || (await vaultGetSecret(`byok_${id}`))).trim();
+  const key = normalizeApiKey(
+    candidateKey?.trim() || (await vaultGetSecret(`byok_${id}`))
+  );
   if (key.length < 8) {
     return { ok: false, message: "No API key provided or saved." };
   }
@@ -628,10 +640,14 @@ export async function testByokConnection(
       detail?: string;
     };
     const detail = errJson.error?.message || errJson.message || errJson.detail;
+    const nvidiaHint =
+      detail && /Missing dot delimiter/i.test(detail)
+        ? " — Use an nvapi-... key from build.nvidia.com (not an NGC legacy key), without 'Bearer '."
+        : "";
     return {
       ok: false,
       message: detail
-        ? `${info.shortName} HTTP ${res.status}: ${detail}`
+        ? `${info.shortName} HTTP ${res.status}: ${detail}${nvidiaHint}`
         : `${info.shortName} returned HTTP ${res.status}`,
     };
   } catch (err) {
@@ -647,7 +663,7 @@ export async function verifyByokKeyDetailed(
   id: ByokProviderId,
   apiKey: string
 ): Promise<{ ok: boolean; reason?: string }> {
-  const key = apiKey.trim();
+  const key = normalizeApiKey(apiKey);
   if (key.length < 8) {
     return { ok: false, reason: "API key is too short." };
   }
@@ -722,7 +738,7 @@ export async function verifyByokKey(
   id: ByokProviderId,
   apiKey: string
 ): Promise<boolean> {
-  const key = apiKey.trim();
+  const key = normalizeApiKey(apiKey);
   if (key.length < 8) return false;
 
   try {
