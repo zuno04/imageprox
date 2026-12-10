@@ -149,7 +149,7 @@ export const BYOK_PROVIDERS: ByokProviderInfo[] = [
     placeholder: "sk-... (API Key)",
     supportsVision: true,
     supportsImageEdit: false,
-    defaultModel: "gpt-4o-mini",
+    defaultModel: "",
     endpoint: "",
     tierLabel: "OpenAI-compatible / Custom",
     isFreeTier: true,
@@ -183,25 +183,49 @@ export function setCustomByokEndpoint(url: string): void {
   }
 }
 
+function normalizeCustomChatEndpoint(endpoint: string): string {
+  const clean = endpoint.trim().replace(/\/+$/, "");
+  if (!clean) return "";
+  try {
+    const u = new URL(clean);
+    if (u.pathname === "/" || u.pathname === "") {
+      u.pathname = "/v1/chat/completions";
+      return u.toString();
+    }
+    if (!/\/(chat\/completions|responses)$/i.test(u.pathname)) {
+      u.pathname = `${u.pathname.replace(/\/+$/, "")}/chat/completions`;
+      return u.toString();
+    }
+    return u.toString();
+  } catch {
+    return clean;
+  }
+}
+
 function resolveByokEndpoint(id: ByokProviderId): string {
-  if (id === "custom") return getCustomByokEndpoint();
+  if (id === "custom") return normalizeCustomChatEndpoint(getCustomByokEndpoint());
   return getByokProviderInfo(id).endpoint;
 }
 
 function deriveModelsUrl(endpoint: string): string {
-  const clean = endpoint.trim();
+  const clean = endpoint.trim().replace(/\/+$/, "");
   if (!clean) return "";
   try {
     const u = new URL(clean);
-    if (/\/chat\/completions\/?$/i.test(u.pathname)) {
-      u.pathname = u.pathname.replace(/\/chat\/completions\/?$/i, "/models");
+    if (/\/chat\/completions$/i.test(u.pathname)) {
+      u.pathname = u.pathname.replace(/\/chat\/completions$/i, "/models");
       return u.toString();
     }
-    if (/\/responses\/?$/i.test(u.pathname)) {
-      u.pathname = u.pathname.replace(/\/responses\/?$/i, "/models");
+    if (/\/responses$/i.test(u.pathname)) {
+      u.pathname = u.pathname.replace(/\/responses$/i, "/models");
       return u.toString();
     }
-    return `${u.origin}/v1/models`;
+    if (u.pathname === "/" || u.pathname === "") {
+      u.pathname = "/v1/models";
+      return u.toString();
+    }
+    u.pathname = `${u.pathname.replace(/\/+$/, "")}/models`;
+    return u.toString();
   } catch {
     return "";
   }
@@ -265,13 +289,7 @@ const CURATED_MODELS: Record<ByokProviderId, AvailableModelInfo[]> = {
     { id: "grok-3-mini", displayName: "Grok 3 Mini", description: "Fast & economical" },
     { id: "grok-3", displayName: "Grok 3", description: "Full flagship model" },
   ],
-  custom: [
-    {
-      id: "gpt-4o-mini",
-      displayName: "Default / Custom Model",
-      description: "Enter any model ID supported by your endpoint",
-    },
-  ],
+  custom: [],
 };
 
 export function getCuratedModels(id: ByokProviderId): AvailableModelInfo[] {
@@ -496,6 +514,12 @@ export async function testByokConnection(
       message: "Enter a valid http(s) endpoint URL before testing.",
     };
   }
+  if (!selectedModel) {
+    return {
+      ok: false,
+      message: "Browse and select a model ID before testing.",
+    };
+  }
   try {
     if (id === "gemini") {
       const res = await fetch(
@@ -562,15 +586,97 @@ export async function testByokConnection(
     if (res.ok) {
       return { ok: true, message: `Connected to ${selectedModel}.` };
     }
+    const errJson = (await res.json().catch(() => ({}))) as {
+      error?: { message?: string };
+      message?: string;
+    };
     return {
       ok: false,
-      message: `${info.shortName} returned HTTP ${res.status}`,
+      message:
+        errJson.error?.message ||
+        errJson.message ||
+        `${info.shortName} returned HTTP ${res.status}`,
     };
   } catch (err) {
     return {
       ok: false,
       message:
         err instanceof Error ? err.message : "Network/CORS error testing key.",
+    };
+  }
+}
+
+export async function verifyByokKeyDetailed(
+  id: ByokProviderId,
+  apiKey: string
+): Promise<{ ok: boolean; reason?: string }> {
+  const key = apiKey.trim();
+  if (key.length < 8) {
+    return { ok: false, reason: "API key is too short." };
+  }
+
+  try {
+    if (id === "custom") {
+      const chatEndpoint = resolveByokEndpoint("custom");
+      if (!/^https?:\/\/.+/i.test(chatEndpoint)) {
+        return { ok: false, reason: "Invalid endpoint URL." };
+      }
+      const modelsUrl = deriveModelsUrl(chatEndpoint);
+      if (modelsUrl) {
+        const modelsRes = await fetch(modelsUrl, {
+          headers: { Authorization: `Bearer ${key}` },
+        }).catch(() => null);
+        if (modelsRes?.ok) return { ok: true };
+        if (modelsRes && (modelsRes.status === 401 || modelsRes.status === 403)) {
+          return {
+            ok: false,
+            reason: `Unauthorized (HTTP ${modelsRes.status}). Check your API key.`,
+          };
+        }
+      }
+      const selected = getSelectedByokModel("custom");
+      if (!selected) {
+        return {
+          ok: false,
+          reason:
+            "Could not list /models from endpoint. Enter a Model ID or check CORS/API key.",
+        };
+      }
+      const chatRes = await fetch(chatEndpoint, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${key}`,
+        },
+        body: JSON.stringify({
+          model: selected,
+          max_tokens: 8,
+          messages: [{ role: "user", content: "Reply with OK" }],
+        }),
+      });
+      if (chatRes.ok) return { ok: true };
+      if (chatRes.status === 401 || chatRes.status === 403) {
+        return {
+          ok: false,
+          reason: `Unauthorized (HTTP ${chatRes.status}). Check your API key.`,
+        };
+      }
+      if (chatRes.status === 400 || chatRes.status === 404 || chatRes.status === 422) {
+        // Auth succeeded & endpoint reachable, only model ID needs selection
+        return { ok: true };
+      }
+      return { ok: false, reason: `Endpoint returned HTTP ${chatRes.status}.` };
+    }
+
+    const ok = await verifyByokKey(id, key);
+    return ok ? { ok: true } : { ok: false, reason: "Key verification failed." };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "Network error";
+    return {
+      ok: false,
+      reason: /failed to fetch|network|cors/i.test(msg)
+        ? "Browser CORS blocked or endpoint unreachable (some APIs like integrate.api.nvidia.com block direct browser requests without a CORS proxy)."
+        : msg,
     };
   }
 }
@@ -627,28 +733,8 @@ export async function verifyByokKey(
       return res.ok;
     }
     if (id === "custom") {
-      const endpoint = getCustomByokEndpoint();
-      if (!/^https?:\/\/.+/i.test(endpoint)) return false;
-      const modelsUrl = deriveModelsUrl(endpoint);
-      if (modelsUrl) {
-        const modelsRes = await fetch(modelsUrl, {
-          headers: { Authorization: `Bearer ${key}` },
-        }).catch(() => null);
-        if (modelsRes?.ok) return true;
-      }
-      const chatRes = await fetch(endpoint, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${key}`,
-        },
-        body: JSON.stringify({
-          model: getSelectedByokModel("custom"),
-          max_tokens: 8,
-          messages: [{ role: "user", content: "Reply with OK" }],
-        }),
-      });
-      return chatRes.ok;
+      const res = await verifyByokKeyDetailed("custom", key);
+      return res.ok;
     }
   } catch {
     return false;
@@ -740,6 +826,7 @@ export async function planWithActiveByokProvider(
 
   const info = getByokProviderInfo(providerId);
   const selectedModel = getSelectedByokModel(providerId);
+  if (!selectedModel) return null;
   const plannerPrompt = `You are ProxBot AI inside ImageProx (client-side image optimizer & AI studio).
 Images loaded: ${context.imageCount}. Processed results: ${context.convertedCount}.
 User request: "${prompt}"
@@ -1026,6 +1113,7 @@ export async function synthesizeSkillLabelWithAi(
   if (!key) return null;
   const info = getByokProviderInfo(providerId);
   const selectedModel = getSelectedByokModel(providerId);
+  if (!selectedModel) return null;
 
   const ask = `Summarize this image editing command into a 2-4 word skill title (no quotes, no punctuation): "${prompt.slice(
     0,

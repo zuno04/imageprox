@@ -49,7 +49,7 @@ import {
   setSelectedByokModel,
   synthesizeSkillLabelWithAi,
   testByokConnection,
-  verifyByokKey,
+  verifyByokKeyDetailed,
   type AvailableModelInfo,
   type ByokProviderId,
   type ByokTestResult,
@@ -623,7 +623,7 @@ const StudioAssistant: React.FC<StudioAssistantProps> = ({
                         setCustomEndpoint(val);
                         setCustomByokEndpoint(val);
                       }}
-                      placeholder="https://api.example.com/v1/chat/completions"
+                      placeholder="Endpoint URL (e.g. https://integrate.api.nvidia.com/v1)"
                       className="h-8 text-xs font-mono"
                       aria-label="Custom AI Endpoint URL"
                     />
@@ -635,7 +635,7 @@ const StudioAssistant: React.FC<StudioAssistantProps> = ({
                         setSelectedModel(val);
                         setSelectedByokModel("custom", val);
                       }}
-                      placeholder="Model ID (e.g. gpt-4o-mini, llama-3.3-70b-versatile)"
+                      placeholder="Model ID (optional — or click Browse Models below)"
                       className="h-8 text-xs font-mono"
                       aria-label="Custom AI Model ID"
                     />
@@ -676,9 +676,9 @@ const StudioAssistant: React.FC<StudioAssistantProps> = ({
                       const raw = byokKeyInput.trim();
                       setVerifyingByok(true);
                       try {
-                        const ok = await verifyByokKey(byokProvider, raw);
-                        if (!ok) {
-                          toast.error("Key verification failed.");
+                        const check = await verifyByokKeyDetailed(byokProvider, raw);
+                        if (!check.ok) {
+                          toast.error(check.reason || "Key verification failed.");
                           return;
                         }
                         const saved = await saveEncryptedByokKey(byokProvider, raw);
@@ -694,6 +694,10 @@ const StudioAssistant: React.FC<StudioAssistantProps> = ({
                         void fetchAvailableModels(byokProvider, raw).then((res) => {
                           setAvailableModels(res.models);
                           setModelsLive(res.live);
+                          if (!selectedModel && res.models[0]?.id) {
+                            setSelectedModel(res.models[0].id);
+                            setSelectedByokModel(byokProvider, res.models[0].id);
+                          }
                           setModelBrowserOpen(true);
                         });
                       } finally {
@@ -762,7 +766,12 @@ const StudioAssistant: React.FC<StudioAssistantProps> = ({
                     size="sm"
                     variant="outline"
                     className="h-7 px-2.5 text-[11px] gap-1"
-                    disabled={loadingModels}
+                    disabled={
+                      loadingModels ||
+                      (byokProvider === "custom" &&
+                        (!/^https?:\/\/.+/i.test(customEndpoint.trim()) ||
+                          (!byokKeyInput.trim() && !hasByokKey("custom"))))
+                    }
                     onClick={async () => {
                       const nextOpen = !modelBrowserOpen;
                       setModelBrowserOpen(nextOpen);
@@ -775,6 +784,13 @@ const StudioAssistant: React.FC<StudioAssistantProps> = ({
                           );
                           setAvailableModels(res.models);
                           setModelsLive(res.live);
+                          if (!selectedModel && res.models[0]?.id) {
+                            setSelectedModel(res.models[0].id);
+                            setSelectedByokModel(byokProvider, res.models[0].id);
+                          }
+                          if (res.error) {
+                            toast.error(`Could not fetch models: ${res.error}`);
+                          }
                         } finally {
                           setLoadingModels(false);
                         }
